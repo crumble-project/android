@@ -298,10 +298,9 @@ class ComposerDraftTests {
         open(first)
         first.draft = "for the old server"
         first.serverURL = "https://other.example"
-        first.password = "secret"
         first.email = "a@b.dev"
-        transport.responses["POST /api/auth/sign-in/email"] = 200 to """{"token":"new"}"""
-        first.saveSettings()
+        transport.responses["POST /api/auth/native/exchange"] = 200 to """{"token":"new"}"""
+        first.completeSignIn()
         runCurrent()
         settle()
         assertEquals("https://other.example", first.client?.baseURL)

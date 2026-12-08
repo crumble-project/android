@@ -34,12 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import dev.crumble.android.model.AccountMode
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.ThemeChoice
-import dev.crumble.android.model.canCreateAccount
 import dev.crumble.android.model.isExposedHttp
 import dev.crumble.android.model.replyNotificationsDescription
 
@@ -174,7 +171,7 @@ fun SettingsPanel(model: AppModel) {
 
 @Composable
 fun GeneralPanel(model: AppModel) {
-    val signingUp = model.accountMode == AccountMode.SignUp
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -195,7 +192,7 @@ fun GeneralPanel(model: AppModel) {
             model.client?.baseURL?.takeIf { model.token.isNotEmpty() }?.let { CopyField("Address", it) }
             OutlinedTextField(
                 value = model.serverURL,
-                onValueChange = { model.serverURL = it },
+                onValueChange = { model.cancelSignIn(); model.serverURL = it },
                 label = { Text("Server URL") },
                 placeholder = { Text("http://10.0.2.2:7337") },
                 singleLine = true,
@@ -203,47 +200,9 @@ fun GeneralPanel(model: AppModel) {
             )
             if (isExposedHttp(model.serverURL)) {
                 Text(
-                    text = "This server uses http, so your password and messages can be read on the network.",
+                    text = "This server uses http, so your session and messages can be read on the network.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (signingUp) {
-                OutlinedTextField(
-                    value = model.accountName,
-                    onValueChange = { model.accountName = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            OutlinedTextField(
-                value = model.email,
-                onValueChange = { model.email = it },
-                label = { Text("Email") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = model.password,
-                onValueChange = { model.password = it },
-                label = { Text("Password") },
-                placeholder = { Text(if (model.token.isEmpty() || signingUp) "Required" else "Signed in") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = SECRET_KEYBOARD,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (signingUp) {
-                OutlinedTextField(
-                    value = model.inviteCode,
-                    onValueChange = { model.inviteCode = it },
-                    label = { Text("Invite code") },
-                    placeholder = { Text("Optional") },
-                    supportingText = { Text("Paste the invite link or its code.") },
-                    keyboardOptions = SECRET_KEYBOARD,
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Row(
@@ -251,34 +210,39 @@ fun GeneralPanel(model: AppModel) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    onClick = { model.saveSettings() },
-                    enabled = !model.savingConnection &&
-                        (!signingUp || canCreateAccount(model.accountName, model.email, model.password)),
+                    onClick = {
+                        model.beginSignIn()?.let { url ->
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                model.cancelSignIn()
+                                model.errorText = "No browser is available."
+                            }
+                        }
+                    },
+                    enabled = !model.savingConnection && !model.signingOut,
                 ) {
-                    Text(if (signingUp) "Create account" else "Save Connection")
+                    Text("Sign in with Authentik")
                 }
                 if (model.savingConnection) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Text(
-                        text = "Connecting…",
+                        text = "Signing in…",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            TextButton(
-                onClick = { model.switchAccountMode() },
-                enabled = !model.savingConnection,
-            ) {
-                Text(if (signingUp) "Already have an account? Sign in" else "Create an account")
+            if (model.savingConnection) {
+                TextButton(onClick = model::cancelSignIn) { Text("Cancel sign-in") }
             }
             Text(
-                text = "Your session stays encrypted in the Android Keystore; the password is not stored. On the Android emulator, use http://10.0.2.2:7337 to reach a server running on your computer.",
+                text = "Sign-in opens in your browser. Only your Crumble session is stored, encrypted in the Android Keystore. On the Android emulator, use http://10.0.2.2:7337 to reach a server running on your computer.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (model.token.isNotEmpty() && !signingUp) {
+        if (model.token.isNotEmpty()) {
             GroupLabel("Account")
             GroupedRow(
                 title = if (model.signingOut) "Signing out…" else "Sign out",

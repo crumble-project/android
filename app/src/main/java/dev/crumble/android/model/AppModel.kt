@@ -306,7 +306,6 @@ class AppModel(
     private var desktopPreviewPoll: Job? = null
     private var desktopPreviewVersion = 0
     private var desktopPreviewLink = 0
-    var password by mutableStateOf("")
     var client: APIClient? by mutableStateOf(client)
         private set
     private var generation = 0
@@ -3975,66 +3974,72 @@ class AppModel(
         }
     }
 
+    private var pendingSignIn: NativeSignIn? = null
+    private var signInJob: Job? = null
+
     fun closeSettings() {
         errorText = ""
-        password = ""
-        inviteCode = ""
+        cancelSignIn()
     }
 
-    fun saveSettings() {
-        if (savingConnection) return
+    fun cancelSignIn() {
+        pendingSignIn = null
+        signInJob?.cancel()
+        signInJob = null
+        savingConnection = false
+    }
+
+    /** The caller opens this URL using the system browser; no activity is retained by the model. */
+    fun beginSignIn(): String? {
+        if (signingOut) return null
+        cancelSignIn()
         val rawURL = serverURL.trim().trimmingTrailingSlashes
-        val trimmedToken = token.trim()
-        val validUrl = try {
-            val u = java.net.URI(rawURL)
-            !u.host.isNullOrEmpty() && (u.scheme == "http" || u.scheme == "https")
-        } catch (_: Exception) {
-            false
-        }
-        if (!validUrl) {
+        val valid = runCatching {
+            val uri = java.net.URI(rawURL)
+            !uri.host.isNullOrEmpty() && uri.scheme in listOf("http", "https") &&
+                uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
+        }.getOrDefault(false)
+        if (!valid) {
             errorText = "Enter a valid server URL."
-            return
+            return null
         }
-        val trimmedEmail = email.trim()
-        val enteredPassword = password
-        val signingUp = accountMode == AccountMode.SignUp
-        if (signingUp && !canCreateAccount(accountName, trimmedEmail, enteredPassword)) {
-            errorText = "Enter your name, email, and password."
-            return
-        }
-        if (enteredPassword.isEmpty() && trimmedToken.isEmpty()) {
-            errorText = "Enter your email and password."
-            return
-        }
-        // A session belongs to one server, so it never goes to a URL the owner just typed.
-        if (enteredPassword.isEmpty() && !signingUp && rawURL != client?.baseURL?.trimmingTrailingSlashes) {
-            errorText = "Enter your password to connect to this server."
-            return
-        }
-        val newName = accountName.trim()
-        val invite = inviteToken(inviteCode)
+        val transaction = NativeSignIn(rawURL)
+        pendingSignIn = transaction
         savingConnection = true
         errorText = ""
-        scope.launch {
-            var created = false
+        return transaction.browserURL
+    }
+
+    fun handleSignInCallback(url: String) {
+        val transaction = pendingSignIn ?: return
+        if (transaction.exchanging) return
+        val code = transaction.callbackCode(url) ?: return
+        transaction.exchanging = true
+        val gen = generation
+        fun current() = pendingSignIn === transaction && generation == gen
+        signInJob = scope.launch {
             try {
-                val session = when {
-                    signingUp -> APIClient(rawURL, "", transport).signUp(newName, trimmedEmail, enteredPassword, invite).also { created = true }
-                    enteredPassword.isEmpty() -> trimmedToken
-                    else -> APIClient(rawURL, "", transport).signIn(trimmedEmail, enteredPassword)
-                }
-                val candidate = APIClient(rawURL, session, transport)
+                val session = APIClient(transaction.serverURL, "", transport).exchangeNativeCode(code, transaction.codeVerifier)
+                if (!current()) return@launch
+                val candidate = APIClient(transaction.serverURL, session, transport)
                 candidate.agents()
+                if (!current()) return@launch
                 val replaced = client?.takeIf { it.token.isNotEmpty() && (it.token != session || it.baseURL != candidate.baseURL) }
-                // The server keeps one device row per installation, so this must land before the new session registers.
+                // Unregister the old device before the new session registers this installation.
                 replaced?.let { old ->
                     chatAttention.disconnect(old)
+                    if (!current()) return@launch
                     quietly { onSignOut(old) }
                 }
+                if (!current()) return@launch
                 credentials.write("server-token", session)
-                credentials.write("account-email", trimmedEmail)
-                credentials.write("server-url", rawURL)
+                credentials.delete("account-email")
+                credentials.write("server-url", transaction.serverURL)
+                email = ""
+                serverURL = transaction.serverURL
                 token = session
+                pendingSignIn = null
+                signInJob = null
                 resetConnectionState()
                 client = candidate
                 if (route == Route.General) route = null
@@ -4045,15 +4050,12 @@ class AppModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (created) {
-                    // The account and any invite are spent, so a retry must sign in rather than sign up.
-                    resetAccountForm()
-                    errorText = "Your account was created, but connecting failed: ${friendlyError(e)}"
-                } else {
-                    errorText = friendlyError(e)
-                }
+                if (current()) errorText = friendlyError(e)
             } finally {
-                savingConnection = false
+                if (pendingSignIn === transaction) {
+                    pendingSignIn = null
+                    savingConnection = false
+                }
             }
         }
     }
@@ -4070,6 +4072,7 @@ class AppModel(
 
     /** Drops everything that belonged to the old session, so nothing carries over to the next one. */
     private fun resetConnectionState() {
+        cancelSignIn()
         chatAttention.update(null, false, null)
         attentionRefresh?.cancel()
         cancelStream()
@@ -4081,7 +4084,6 @@ class AppModel(
         resetPendingMessages()
         resetGroupChats()
         resetSecrets()
-        resetAccountForm()
         recentChats.clear()
         attachmentBytes = emptyMap()
         deletedFileKeys.clear()
@@ -4144,14 +4146,14 @@ class AppModel(
         loading = false
         errorText = ""
         selectedAgentID = ""
-        password = ""
         onSessionReset()
     }
 
     /** Ends the session here and on the server. The device forgets it even if the server can't be reached. */
     fun signOut() {
         val api = client ?: return
-        if (signingOut || savingConnection) return
+        if (signingOut) return
+        cancelSignIn()
         signingOut = true
         errorText = ""
         scope.launch {
@@ -4408,21 +4410,6 @@ class AppModel(
     }
 
     // MARK: Account
-
-    var accountMode by mutableStateOf(AccountMode.SignIn)
-    var accountName by mutableStateOf("")
-    var inviteCode by mutableStateOf("")
-
-    fun switchAccountMode() {
-        accountMode = if (accountMode == AccountMode.SignIn) AccountMode.SignUp else AccountMode.SignIn
-        errorText = ""
-    }
-
-    private fun resetAccountForm() {
-        accountMode = AccountMode.SignIn
-        accountName = ""
-        inviteCode = ""
-    }
 
     private fun loadAccount() {
         if (client == null) return

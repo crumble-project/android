@@ -192,7 +192,7 @@ class GeneralSettingsTests {
     @Test
     fun aSaveInterruptedBySignOutDoesNotBlockTheNextOne() = runTest {
         val transport = SettingsTransport()
-        transport.responses["POST /api/auth/sign-in/email"] = 200 to """{"token":"next"}"""
+        transport.responses["POST /api/auth/native/exchange"] = 200 to """{"token":"next"}"""
         transport.hold(SAVE_THEME)
         val model = AppModel(
             client = APIClient(SERVER, "session", transport),
@@ -206,8 +206,7 @@ class GeneralSettingsTests {
         model.signOut()
         runCurrent()
         model.email = "me@example.com"
-        model.password = "secret"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
         model.chooseTheme(ThemeChoice.Light)
         runCurrent()

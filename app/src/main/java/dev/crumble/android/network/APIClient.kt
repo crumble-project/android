@@ -88,8 +88,6 @@ class SignInError(message: String) : Exception(message)
 /** Who a session belongs to, from Better Auth rather than the /v1 contract. */
 data class AccountSession(val id: String, val theme: String? = null)
 
-const val INVITE_HEADER = "x-crumble-invite"
-
 data class HttpRequestData(
     val method: String,
     val url: String,
@@ -258,31 +256,11 @@ class APIClient(
     private fun strings(vararg pairs: Pair<String, String>): Map<String, JsonElement> =
         pairs.associate { (key, value) -> key to JsonPrimitive(value) }
 
-    // Better Auth's routes, so they sit outside the /v1 contract.
-    suspend fun signIn(email: String, password: String): String {
-        val fields = strings("email" to email, "password" to password)
-        val bytes = try {
-            send("POST", "/api/auth/sign-in/email", CrumbleJson.encodeToString(JsonObject(fields)).toByteArray(StandardCharsets.UTF_8))
-        } catch (e: APIError) {
-            throw if (e.statusCode == 401) SignInError("Invalid email or password.") else e
-        }
-        return sessionToken(bytes) ?: throw SignInError("Sign-in returned no session.")
-    }
-
-    /** Creates the account; an invite lets it through while sign-up is closed. */
-    suspend fun signUp(name: String, email: String, password: String, invite: String): String {
-        val fields = strings("email" to email, "password" to password, "name" to name)
-        val bytes = try {
-            send(
-                "POST",
-                "/api/auth/sign-up/email",
-                CrumbleJson.encodeToString(JsonObject(fields)).toByteArray(StandardCharsets.UTF_8),
-                extraHeaders = if (invite.isEmpty()) emptyMap() else mapOf(INVITE_HEADER to invite),
-            )
-        } catch (e: APIError) {
-            throw SignInError(authMessage(e) ?: friendlyError(e))
-        }
-        return sessionToken(bytes) ?: throw SignInError("Sign-up returned no session.")
+    /** Exchanges a one-use native code for a Crumble session, never an Authentik token. */
+    suspend fun exchangeNativeCode(code: String, codeVerifier: String): String {
+        val body = CrumbleJson.encodeToString(JsonObject(strings("code" to code, "codeVerifier" to codeVerifier)))
+        val bytes = send("POST", "/api/auth/native/exchange", body.toByteArray(StandardCharsets.UTF_8))
+        return sessionToken(bytes)?.takeIf { it.isNotBlank() } ?: throw SignInError("Sign-in returned no session.")
     }
 
     /** Revokes this client's session on the server. */
@@ -307,15 +285,7 @@ class APIClient(
 
     private fun sessionToken(bytes: ByteArray): String? {
         val response = CrumbleJson.parseToJsonElement(bytes.toString(StandardCharsets.UTF_8)) as? JsonObject
-        return (response?.get("token") as? JsonPrimitive)?.contentOrNull
-    }
-
-    // Better Auth answers with `message`, where the /v1 routes use `error`.
-    private fun authMessage(error: APIError): String? = try {
-        val body = CrumbleJson.parseToJsonElement(error.body) as? JsonObject
-        (body?.get("message") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }
-    } catch (_: Exception) {
-        null
+        return (response?.get("token") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     }
 
     suspend fun heldActions(agentID: String) = operations.listAgentHeldActions(agentID)

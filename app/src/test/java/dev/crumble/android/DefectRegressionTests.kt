@@ -349,7 +349,7 @@ class DefectRegressionTests {
     // Reconnecting
 
     private fun connecting(transport: RegressionTransport) = transport.apply {
-        responses["POST /api/auth/sign-in/email"] = 200 to """{"token":"next"}"""
+        responses["POST /api/auth/native/exchange"] = 200 to """{"token":"next"}"""
         responses["GET /v1/agents"] = 200 to "[${agentFixture("a1")}]"
         responses["POST /api/auth/sign-out"] = 200 to "{}"
     }
@@ -363,8 +363,7 @@ class DefectRegressionTests {
         model.token = "session"
         model.serverURL = BASE
         model.email = "me@example.com"
-        model.password = "secret"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
 
         assertEquals("next", model.client?.token)
@@ -375,10 +374,11 @@ class DefectRegressionTests {
     @Test
     fun keepingTheSameSessionRevokesNothing() = runTest {
         val transport = connecting(RegressionTransport())
+        transport.responses["POST /api/auth/native/exchange"] = 200 to """{"token":"session"}"""
         val model = model(transport, backgroundScope)
         model.token = "session"
         model.serverURL = BASE
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
 
         assertTrue(transport.sent("POST /api/auth/sign-out").isEmpty())
@@ -392,8 +392,7 @@ class DefectRegressionTests {
         model.token = "session"
         model.serverURL = BASE
         model.email = "me@example.com"
-        model.password = "secret"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
 
         assertEquals("next", model.client?.token)
@@ -411,7 +410,7 @@ class DefectRegressionTests {
         model.navigate(Route.Memory)
         runCurrent()
         val reads = transport.sent("GET /v1/memories").size
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
 
         assertEquals(Route.Memory, model.route)
@@ -440,8 +439,7 @@ class DefectRegressionTests {
         transport.held.clear()
         transport.responses["GET /v1/agents/a1/coding-jobs"] = 200 to """{"jobs":[]}"""
         model.email = "me@example.com"
-        model.password = "secret"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
         model.selectAgent("a1")
         runCurrent()

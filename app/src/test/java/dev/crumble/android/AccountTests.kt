@@ -1,213 +1,216 @@
 package dev.crumble.android
 
-import dev.crumble.android.model.AccountMode
 import dev.crumble.android.model.AppModel
-import dev.crumble.android.model.canCreateAccount
-import dev.crumble.android.model.inviteToken
+import dev.crumble.android.model.NATIVE_AUTH_CALLBACK
 import dev.crumble.android.network.APIClient
 import dev.crumble.android.network.HttpRequestData
 import dev.crumble.android.network.HttpResponseData
 import dev.crumble.android.network.HttpStreamResponse
 import dev.crumble.android.network.HttpTransport
-import dev.crumble.android.network.INVITE_HEADER
-import dev.crumble.android.network.friendlyError
 import dev.crumble.android.storage.InMemoryCredentialStore
-import java.nio.charset.StandardCharsets
+import java.net.URI
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import dev.crumble.android.model.CrumbleJson
+import org.junit.Assert.*
 import org.junit.Test
 
-private const val SERVER = "https://crumble.example"
-private const val ME = "user-me"
-private const val SIGN_UP = "POST /api/auth/sign-up/email"
-private const val SIGN_IN = "POST /api/auth/sign-in/email"
-private const val SESSION = "GET /api/auth/get-session"
-
-private class AccountTransport : HttpTransport {
-    val requests = mutableListOf<HttpRequestData>()
-    val held = mutableMapOf<String, CompletableDeferred<Unit>>()
-    val responses = mutableMapOf<String, Pair<Int, String>>()
-
-    override suspend fun execute(request: HttpRequestData): HttpResponseData {
-        requests.add(request)
-        val key = "${request.method} ${request.pathWithQuery}"
-        held[key]?.await()
-        val (status, body) = responses[key] ?: (503 to """{"error":"unscripted $key"}""")
-        return HttpResponseData(status, body.toByteArray(StandardCharsets.UTF_8))
-    }
-
-    override suspend fun openStream(request: HttpRequestData): HttpStreamResponse =
-        throw UnsupportedOperationException("streams are not used here")
-
-    fun sent(key: String) = requests.filter { "${it.method} ${it.pathWithQuery}" == key }
-    fun hold(key: String) = CompletableDeferred<Unit>().also { held[key] = it }
-    fun answer(key: String, status: Int = 200, body: String) {
-        responses[key] = status to body
-    }
+internal fun authQuery(url: String): Map<String, String> = URI(url).rawQuery.split("&").associate {
+    val pair = it.split("=", limit = 2)
+    pair[0] to URLDecoder.decode(pair[1], "UTF-8")
 }
 
-private fun sessionJson() = """{"session":{"id":"s","userId":"$ME"},"user":{"id":"$ME","role":"user"}}"""
+internal fun AppModel.completeSignIn() {
+    val state = authQuery(checkNotNull(beginSignIn())).getValue("state")
+    handleSignInCallback("$NATIVE_AUTH_CALLBACK?code=one-use&state=$state")
+}
+
+private const val SERVER = "https://crumble.example"
+private const val EXCHANGE = "/api/auth/native/exchange"
+private class AccountTransport : HttpTransport {
+    val requests = mutableListOf<HttpRequestData>()
+    var gate: CompletableDeferred<Unit>? = null
+    var agentsGate: CompletableDeferred<Unit>? = null
+    var tokenBody = """{"token":"new-session"}"""
+    var agentsStatus = 200
+    override suspend fun execute(request: HttpRequestData): HttpResponseData {
+        requests.add(request)
+        if (request.pathWithQuery == EXCHANGE) gate?.await()
+        if (request.pathWithQuery == "/v1/agents") agentsGate?.await()
+        val (status, body) = when (request.pathWithQuery) {
+            EXCHANGE -> 200 to tokenBody
+            "/v1/agents" -> agentsStatus to "[]"
+            "/api/auth/get-session" -> 200 to """{"user":{"id":"me"}}"""
+            else -> 200 to "{}"
+        }
+        return HttpResponseData(status, body.toByteArray())
+    }
+    override suspend fun openStream(request: HttpRequestData): HttpStreamResponse = throw UnsupportedOperationException()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountTests {
-    private fun scripted() = AccountTransport().apply {
-        answer(SESSION, body = sessionJson())
-        answer("GET /v1/agents", body = "[]")
-        answer("GET /v1/group-chats", body = """{"groups":[]}""")
-        answer("GET /v1/password-managers", body = """{"passwordManagers":[]}""")
-    }
-
-    private fun TestScope.signedOut(transport: AccountTransport, store: InMemoryCredentialStore = InMemoryCredentialStore()): AppModel =
-        // The activity stream retries forever once connected, so the model can't live in the test's own scope.
-        AppModel(credentials = store, scope = backgroundScope, loadCredentials = false, transport = transport).also {
-            it.serverURL = SERVER
-            it.email = " new@example.com "
-            it.password = "hunter2hunter2"
-            it.accountName = " New Person "
-            it.accountMode = AccountMode.SignUp
-        }
-
-    // MARK: Creating an account
-
-    @Test
-    fun signUpSendsTheInviteHeaderAndWaitsForTheServer() = runTest {
-        val transport = scripted()
-        transport.answer(SIGN_UP, body = """{"token":"new-session","user":{"id":"u"}}""")
-        val gate = transport.hold(SIGN_UP)
+    @Test fun browserSignInUsesPkceAndStoresOnlyValidatedCrumbleSession() = runTest {
+        val transport = AccountTransport()
+        val gate = CompletableDeferred<Unit>().also { transport.gate = it }
         val store = InMemoryCredentialStore()
-        val model = signedOut(transport, store)
-        model.inviteCode = "$SERVER/connect?invite=abc-_123"
-
-        model.saveSettings()
-        runCurrent()
+        val model = AppModel(credentials = store, scope = backgroundScope, transport = transport, loadCredentials = false)
+        model.serverURL = "$SERVER/"
+        val url = model.beginSignIn()!!
+        val query = authQuery(url)
+        assertEquals("$SERVER/api/auth/native/start", url.substringBefore('?'))
+        assertEquals(setOf("redirect_uri", "state", "code_challenge"), query.keys)
+        assertEquals(NATIVE_AUTH_CALLBACK, query["redirect_uri"])
+        assertEquals(32, Base64.getUrlDecoder().decode(query.getValue("state")).size)
         assertTrue(model.savingConnection)
+        model.serverURL = "https://other.example"
+        val callback = "$NATIVE_AUTH_CALLBACK?code=one-use&state=${query["state"]}"
+        model.handleSignInCallback(callback)
+        model.handleSignInCallback(callback)
+        runCurrent()
         assertEquals("", model.token)
-        assertEquals("", model.notice)
-
+        assertEquals(null, store.read("server-token"))
+        val request = transport.requests.single()
+        assertEquals("$SERVER$EXCHANGE", request.url)
+        assertFalse(request.headers.containsKey("Authorization"))
+        val body = CrumbleJson.parseToJsonElement(String(request.body!!)).jsonObject
+        assertEquals(setOf("code", "codeVerifier"), body.keys)
+        assertEquals("one-use", body.getValue("code").jsonPrimitive.content)
+        val verifier = body.getValue("codeVerifier").jsonPrimitive.content
+        assertEquals(32, Base64.getUrlDecoder().decode(verifier).size)
+        assertFalse(url.contains(verifier))
+        val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        assertEquals(challenge, query["code_challenge"])
         gate.complete(Unit)
         runCurrent()
-        val request = transport.sent(SIGN_UP).single()
-        assertEquals("abc-_123", request.headers[INVITE_HEADER])
-        assertFalse(request.headers.containsKey("Authorization"))
-        assertEquals(
-            """{"email":"new@example.com","password":"hunter2hunter2","name":"New Person"}""",
-            request.body?.toString(StandardCharsets.UTF_8),
-        )
         assertEquals("new-session", model.token)
         assertEquals("new-session", store.read("server-token"))
-        assertEquals("", model.password)
-        assertEquals(AccountMode.SignIn, model.accountMode)
-        assertEquals("", model.inviteCode)
-        assertEquals("", model.accountName)
-        assertEquals("Connected", model.notice)
-    }
-
-    @Test
-    fun signUpWithoutAnInviteOmitsTheHeader() = runTest {
-        val transport = scripted()
-        transport.answer(SIGN_UP, body = """{"token":"new-session"}""")
-        val model = signedOut(transport)
-        model.inviteCode = "   "
-
-        model.saveSettings()
-        runCurrent()
-        assertFalse(transport.sent(SIGN_UP).single().headers.containsKey(INVITE_HEADER))
-    }
-
-    @Test
-    fun closedSignUpShowsTheServersReasonAndKeepsTheForm() = runTest {
-        val transport = scripted()
-        transport.answer(SIGN_UP, 403, """{"code":"FORBIDDEN","message":"Sign-up is closed. Ask an admin for an invite link."}""")
-        val model = signedOut(transport)
-        model.inviteCode = "spent"
-
-        model.saveSettings()
-        runCurrent()
-        assertEquals("Sign-up is closed. Ask an admin for an invite link.", model.errorText)
-        assertEquals(AccountMode.SignUp, model.accountMode)
-        assertEquals("hunter2hunter2", model.password)
-        assertEquals("spent", model.inviteCode)
-        assertEquals("", model.token)
+        assertEquals(SERVER, store.read("server-url"))
         assertFalse(model.savingConnection)
+        assertEquals("Connected", model.notice)
+        model.handleSignInCallback(callback)
+        runCurrent()
+        assertEquals(1, transport.requests.count { it.pathWithQuery == EXCHANGE })
     }
 
-    @Test
-    fun aRetryAfterACreatedAccountFailedToConnectSignsIn() = runTest {
-        val transport = scripted()
-        transport.answer(SIGN_UP, body = """{"token":"new-session"}""")
-        transport.answer("GET /v1/agents", 500, """{"error":"Starting up"}""")
-        val model = signedOut(transport)
-        model.inviteCode = "once"
-
-        model.saveSettings()
+    @Test fun unsolicitedMalformedAndMismatchedCallbacksDoNotExchange() = runTest {
+        val transport = AccountTransport()
+        val model = AppModel(scope = backgroundScope, transport = transport, loadCredentials = false)
+        model.handleSignInCallback("$NATIVE_AUTH_CALLBACK?code=x&state=unsolicited")
+        model.serverURL = SERVER
+        val state = authQuery(model.beginSignIn()!!).getValue("state")
+        for (url in listOf(
+            "evil:/auth/callback?code=x&state=$state",
+            "ng.crumbli.android://evil/auth/callback?code=x&state=$state",
+            "ng.crumbli.android:/auth/other?code=x&state=$state",
+            "$NATIVE_AUTH_CALLBACK?code=x&state=wrong",
+            "$NATIVE_AUTH_CALLBACK?code=x&state=$state#fragment",
+            "$NATIVE_AUTH_CALLBACK?code=x&state=$state&token=secret",
+            "$NATIVE_AUTH_CALLBACK?code=x&code=y&state=$state",
+            "$NATIVE_AUTH_CALLBACK?code=&state=$state",
+            "$NATIVE_AUTH_CALLBACK?code=%ZZ&state=$state",
+        )) model.handleSignInCallback(url)
         runCurrent()
-        assertEquals("Your account was created, but connecting failed: Starting up", model.errorText)
-        assertEquals(AccountMode.SignIn, model.accountMode)
-        assertEquals("hunter2hunter2", model.password)
-        assertEquals("", model.token)
-
-        transport.answer("GET /v1/agents", body = "[]")
-        transport.answer(SIGN_IN, body = """{"token":"signed-in"}""")
-        model.saveSettings()
+        assertTrue(transport.requests.isEmpty())
+        model.cancelSignIn()
+        model.handleSignInCallback("$NATIVE_AUTH_CALLBACK?code=x&state=$state")
         runCurrent()
-        assertEquals(1, transport.sent(SIGN_UP).size)
-        assertEquals("signed-in", model.token)
-    }
-
-    @Test
-    fun anIncompleteSignUpStaysLocal() = runTest {
-        val transport = scripted()
-        val model = signedOut(transport)
-        model.accountName = "  "
-
-        model.saveSettings()
-        runCurrent()
-        assertEquals("Enter your name, email, and password.", model.errorText)
         assertTrue(transport.requests.isEmpty())
     }
 
-    @Test
-    fun switchingModesClearsTheError() {
+    @Test fun canceledExchangeCannotReplaceANewerConnection() = runTest {
+        val transport = AccountTransport()
+        val gate = CompletableDeferred<Unit>().also { transport.gate = it }
+        val model = AppModel(scope = backgroundScope, transport = transport, loadCredentials = false)
+        model.serverURL = SERVER
+        model.completeSignIn()
+        runCurrent()
+        model.cancelSignIn()
+        transport.gate = null
+        model.serverURL = "https://new.example"
+        model.completeSignIn()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("https://new.example", model.client?.baseURL)
+        assertEquals("new-session", model.token)
+        assertFalse(model.savingConnection)
+    }
+
+    @Test fun aStaleCallbackCannotConsumeANewerTransaction() = runTest {
+        val transport = AccountTransport()
+        val model = AppModel(scope = backgroundScope, transport = transport, loadCredentials = false)
+        model.serverURL = SERVER
+        val oldState = authQuery(model.beginSignIn()!!).getValue("state")
+        val newState = authQuery(model.beginSignIn()!!).getValue("state")
+        assertNotEquals(oldState, newState)
+        model.handleSignInCallback("$NATIVE_AUTH_CALLBACK?code=old&state=$oldState")
+        runCurrent()
+        assertTrue(model.savingConnection)
+        assertTrue(transport.requests.isEmpty())
+        model.handleSignInCallback("$NATIVE_AUTH_CALLBACK?code=new&state=$newState")
+        runCurrent()
+        assertEquals("new-session", model.token)
+    }
+
+    @Test fun cancelingDuringValidationCannotInstallTheSession() = runTest {
+        val transport = AccountTransport()
+        val gate = CompletableDeferred<Unit>().also { transport.agentsGate = it }
+        val store = InMemoryCredentialStore()
+        val model = AppModel(credentials = store, scope = backgroundScope, transport = transport, loadCredentials = false)
+        model.serverURL = SERVER
+        model.completeSignIn()
+        runCurrent()
+        assertTrue(model.savingConnection)
+        assertTrue(transport.requests.any { it.pathWithQuery == "/v1/agents" })
+        model.cancelSignIn()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("", model.token)
+        assertNull(store.read("server-token"))
+        assertFalse(model.savingConnection)
+    }
+
+    @Test fun invalidServerAddressesDoNotStartSignIn() {
         val model = AppModel(loadCredentials = false)
-        model.errorText = "old"
-        model.switchAccountMode()
-        assertEquals(AccountMode.SignUp, model.accountMode)
-        assertEquals("", model.errorText)
-        model.switchAccountMode()
-        assertEquals(AccountMode.SignIn, model.accountMode)
+        for (url in listOf("not a url", "ftp://example.com", "https://user:pass@example.com", "$SERVER?token=secret", "$SERVER#fragment")) {
+            model.serverURL = url
+            assertNull(model.beginSignIn())
+            assertFalse(model.savingConnection)
+            assertEquals("Enter a valid server URL.", model.errorText)
+        }
     }
 
-    @Test
-    fun inviteTokensComeFromLinksOrBareCodes() {
-        assertEquals("tok-_en", inviteToken(" https://bots.example/connect?invite=tok-_en\n"))
-        assertEquals("a b", inviteToken("https://bots.example/connect?x=1&invite=a%20b"))
-        assertEquals("tok-_en", inviteToken("  tok-_en "))
-        assertEquals("", inviteToken("   "))
-        assertEquals("not a link", inviteToken("not a link"))
+    @Test fun failedValidationKeepsTheOldConnectionAndDoesNotPersistToken() = runTest {
+        val transport = AccountTransport().apply { agentsStatus = 503 }
+        val store = InMemoryCredentialStore(mapOf("server-token" to "old"))
+        val model = AppModel(client = APIClient(SERVER, "old", transport), credentials = store, scope = backgroundScope, transport = transport)
+        model.serverURL = SERVER
+        model.completeSignIn()
+        runCurrent()
+        assertEquals("old", model.client?.token)
+        assertEquals("old", store.read("server-token"))
+        assertFalse(model.savingConnection)
+        assertTrue(model.errorText.isNotEmpty())
     }
 
-    @Test
-    fun anAccountNeedsANameEmailAndPassword() {
-        assertTrue(canCreateAccount("A", "a@b", "pw"))
-        assertFalse(canCreateAccount(" ", "a@b", "pw"))
-        assertFalse(canCreateAccount("A", " ", "pw"))
-        assertFalse(canCreateAccount("A", "a@b", ""))
-    }
-
-    // MARK: Session
-
-    @Test
-    fun anEmptySessionReadsAsSignedOut() = runTest {
-        val transport = scripted()
-        transport.answer(SESSION, body = "null")
-        val client = APIClient(baseURL = SERVER, token = "stale", transport = transport)
-        val failure = runCatching { client.accountSession() }.exceptionOrNull()
-        assertEquals("Authentication failed. Sign in again in Settings.", friendlyError(failure!!))
+    @Test fun emptyOrNonStringExchangeTokensAreRejected() = runTest {
+        for (body in listOf("{}", "{\"token\":\"\"}", "{\"token\":123}")) {
+            val transport = AccountTransport().apply { tokenBody = body }
+            val model = AppModel(scope = backgroundScope, transport = transport, loadCredentials = false)
+            model.serverURL = SERVER
+            model.completeSignIn()
+            runCurrent()
+            assertEquals("", model.token)
+            assertFalse(transport.requests.any { it.pathWithQuery == "/v1/agents" })
+            assertFalse(model.savingConnection)
+        }
     }
 }

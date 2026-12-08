@@ -52,7 +52,6 @@ class SignOutTests {
             onSignOut = { order.add("push ${transport.requests.size}") },
         )
         model.token = "session"
-        model.password = "typed"
         model.signOut()
         runCurrent()
 
@@ -66,7 +65,6 @@ class SignOutTests {
         assertEquals("{}", credentials.read("push-state-v1"))
         assertEquals("", model.token)
         assertEquals("", model.client?.token)
-        assertEquals("", model.password)
         assertEquals("Signed out", model.notice)
     }
 
