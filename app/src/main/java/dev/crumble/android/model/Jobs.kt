@@ -23,6 +23,9 @@ fun isJobOrigin(kind: String?): Boolean = JobKind.entries.any { it.name == kind 
 /** A coding or desktop job; `status` is what the tool result that named it reported. */
 data class JobRef(val kind: JobKind, val name: String, val status: String? = null)
 
+/** A tool result's historical status is not part of a job's identity. */
+fun JobRef.matches(other: JobRef): Boolean = kind == other.kind && name == other.name
+
 data class JobSummary(
     val kind: JobKind,
     val name: String,

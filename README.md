@@ -20,23 +20,28 @@ python3 scripts/contract.py check
 
 ## Connect to a server
 
-Open the navigation drawer › **Settings**, enter the server URL (`http://10.0.2.2:7337` on the Android Emulator for a host server on `127.0.0.1:7337`, or a LAN/HTTPS address on a physical device), your account email and password, and tap **Save Connection**. The app stores the account session encrypted in the Android Keystore; it does not store the password. Debug builds install as **Crumble Dev** (`ng.crumbli.android.dev`) beside the release app (`ng.crumbli.android`), so each keeps its own connection.
+1. Open **Settings** > **General**.
+2. Enter your server's HTTPS address in **Server URL**. For a local server listening on port `7337`, use `http://10.0.2.2:7337` from the Android Emulator.
+3. Tap **Sign in with Authentik** and complete sign-in in your browser.
+
+The app stores your Crumble session using the Android Keystore. Debug builds install as **Crumble Dev** (`ng.crumbli.android.dev`) beside the release app (`ng.crumbli.android`), so each keeps its own connection.
 
 The app doesn't configure the server or the account. Providers, credentials, logins, password managers, integrations, coding, users, message gateways, and the event relay are set in the web app: **Settings** › **Server settings** opens it in the browser.
 
 ## Chat files
 
-Bot and group chats upload attachments as raw bytes, then send their file IDs with the message. Failed sends retain attachments for retry. Retries reuse confirmed uploads and the message request ID. Deleted transcript files display **File deleted** instead of an image.
+Bot chats upload attachments as raw bytes, then send their file IDs with the message. Failed sends retain attachments for retry. Retries reuse confirmed uploads and the message request ID. Deleted transcript files display **File deleted** instead of an image.
 
 Library browsing is not included.
 
 ## Shared API contract
 
-`contract/assets/` holds the HTTP contract and bot, group, activity, and heartbeat event schemas from `bot/openapi/`. A running server also serves its document at `GET /openapi.json`. `scripts/generate-contract.py` generates Kotlin wire models and operations without external build-time dependencies, including upload headers and binary bodies.
+`contract/assets/` holds the HTTP contract and event schemas used by the Android client. Their source is `bot/openapi/`. A running server also serves its document at `GET /openapi.json`. `scripts/generate-contract.py` generates Kotlin wire models and operations without external build-time dependencies, including upload headers and binary bodies.
 
 ```bash
 python3 scripts/contract.py generate                         # Regenerate from contract/assets/
 python3 scripts/contract.py check                            # Verify the generated output byte-for-byte
+python3 scripts/contract.py check --from-bot ../bot          # Also compare the snapshots with the server
 python3 scripts/contract.py update --from ../bot/openapi     # Copy the contract files, regenerate, and run ./gradlew test
 ```
 
@@ -56,9 +61,9 @@ CRUMBLE_KEYSTORE_PATH=~/crumble-release.jks CRUMBLE_KEYSTORE_PASSWORD=... ./grad
 
 Without `app/google-services.json`, the app builds cleanly and posts local notifications while connected to `/v1/events`. To enable background delivery via Firebase Cloud Messaging (FCM), place `google-services.json` registering `ng.crumbli.android` and `ng.crumbli.android.dev` in `app/` and set `CRUMBLE_FCM_SERVICE_ACCOUNT_PATH` on the server (see `bot/docs/native-push.md`).
 
-The app reports foreground bot and group chats through the chat-attention API, independently of notification permission and FCM registration. The server uses these reports to suppress account-wide pushes and waits at least three seconds before delivery.
+The app reports the visible bot chat through the chat-attention API, independently of notification permission and FCM registration. The server uses these reports to suppress account-wide pushes and waits at least three seconds before delivery.
 
-Seen acknowledgements identify the exact reply text or loaded request card visible in the chat viewport. Loading states, collapsed summaries, offscreen content, and unsupported group cards do not count as seen. Acknowledgement retries retain their original chat; account changes discard the old account's pending work.
+Seen acknowledgements identify the exact reply text or loaded request card visible in the chat viewport. Loading states, collapsed summaries, and offscreen content do not count as seen. Acknowledgement retries retain their original chat; account changes discard the old account's pending work.
 
 ## License
 

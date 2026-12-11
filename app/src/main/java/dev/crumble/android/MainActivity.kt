@@ -175,11 +175,8 @@ class MainActivity : ComponentActivity() {
             intent.data?.let { model.handleSignInCallback(it.toString()) }
             return
         }
-        val groupId = push.groupFromIntent(intent)
         val agentId = push.agentFromIntent(intent)
-        if (!groupId.isNullOrEmpty()) {
-            model.openGroupChat(groupId)
-        } else if (!agentId.isNullOrEmpty()) {
+        if (!agentId.isNullOrEmpty()) {
             model.selectAgent(agentId)
         }
     }

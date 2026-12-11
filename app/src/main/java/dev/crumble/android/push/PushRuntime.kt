@@ -127,14 +127,6 @@ class PushRuntime private constructor(private val context: Context) : ReplyNotif
         )
     }
 
-    fun groupFromIntent(intent: Intent): String? {
-        return store.agentForTap(
-            intent.getStringExtra(AndroidReplyNotifier.EXTRA_SERVER_ID),
-            intent.getStringExtra(AndroidReplyNotifier.EXTRA_CONNECTION_ID),
-            intent.getStringExtra(AndroidReplyNotifier.EXTRA_GROUP_ID),
-        )
-    }
-
     companion object {
         // get() stores applicationContext only, whose lifetime matches this singleton.
         @SuppressLint("StaticFieldLeak")

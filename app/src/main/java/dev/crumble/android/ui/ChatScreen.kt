@@ -107,18 +107,13 @@ import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.DisplayedReplySurface
 import dev.crumble.android.model.replyCardReady
-import dev.crumble.android.push.ChatAttentionChat
 import dev.crumble.android.model.ChatRow
 import dev.crumble.android.model.MentionCompletion
-import dev.crumble.android.model.CallMarker
 import dev.crumble.android.model.Message
 import dev.crumble.android.model.MessageDeliveryState
 import dev.crumble.android.model.PendingAttachment
 import dev.crumble.android.model.botReactions
 import dev.crumble.android.model.displayOf
-import dev.crumble.android.model.callMarkerOf
-import dev.crumble.android.model.callNoticeDetail
-import dev.crumble.android.model.callRequestForNotice
 import dev.crumble.android.model.isDesktopScreenshot
 import dev.crumble.android.model.isNotice
 import dev.crumble.android.model.isWebLink
@@ -173,7 +168,7 @@ fun ChatView(
         }
     }
 
-    AttentionChat(model, ChatAttentionChat("bot", agent.id), ready = model.snapshot != null) {
+    AttentionChat(model, agent.id, ready = model.snapshot != null) {
         Column(modifier = modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
@@ -364,16 +359,6 @@ fun MessageView(
     var menuExpanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
 
-    val outsideCall = callRequestForNotice(message, model.callRequests)?.takeIf { it.status != "declined" }
-    if (outsideCall != null) {
-        PlacedCallCard(model, outsideCall, callNoticeDetail(message, outsideCall))
-        return
-    }
-    val call = callMarkerOf(message, botName)
-    if (call != null) {
-        CallMarkerRow(call, reactions)
-        return
-    }
     if (isNotice(message)) {
         NoticeRow(model, message)
         return
@@ -381,10 +366,6 @@ fun MessageView(
     when (message.role) {
         "event" -> {
             when {
-                message.heldAction != null -> ReplyAttention(model, message, DisplayedReplySurface.HeldAction(message.heldAction.id), model.replyCardReady(message)) {
-                    HeldActionCard(model, message.heldAction, message.text)
-                }
-                message.jobQuestion != null -> JobQuestionCard(model, message.jobQuestion, message.text)
                 message.kind == "bot-message" -> BotMessageView(message = message)
                 else -> EventView(model = model, message = message)
             }
@@ -397,9 +378,6 @@ fun MessageView(
                 isDesktopScreenshot(message) -> DesktopScreenshotCard(model, message)
                 message.botRequest != null -> ReplyAttention(model, message, DisplayedReplySurface.ToolCard(message.toolCallId.orEmpty()), model.replyCardReady(message)) {
                     BotRequestCard(model, message.botRequest)
-                }
-                message.callRequest != null -> ReplyAttention(model, message, DisplayedReplySurface.ToolCard(message.toolCallId.orEmpty()), model.replyCardReady(message)) {
-                    CallRequestCard(model, message.callRequest)
                 }
                 message.credentialRequest != null -> ReplyAttention(model, message, DisplayedReplySurface.ToolCard(message.toolCallId.orEmpty()), model.replyCardReady(message)) {
                     CredentialRequestCard(model, message.credentialRequest)
@@ -741,43 +719,6 @@ private fun SpokenOrigin() {
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-}
-
-/** Where a voice call started or ended, centred like the website's call marker. */
-@Composable
-fun CallMarkerRow(marker: CallMarker, reactions: List<String> = emptyList()) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(14.dp), tint = tint)
-            Text(
-                text = marker.title,
-                style = MaterialTheme.typography.labelMedium,
-                color = tint,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Reactions(reactions)
-        }
-        marker.quote?.nilIfEmpty?.let { quote ->
-            Row(
-                modifier = Modifier.widthIn(max = 320.dp).height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                Text(text = quote, style = MaterialTheme.typography.bodySmall, color = tint)
-            }
-        }
     }
 }
 

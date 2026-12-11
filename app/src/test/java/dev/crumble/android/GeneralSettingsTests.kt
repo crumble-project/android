@@ -1,6 +1,5 @@
 package dev.crumble.android
 
-import dev.crumble.android.generated.GroupChat
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.ChatSnapshot
@@ -44,7 +43,6 @@ private class SettingsTransport : HttpTransport {
         SESSION to (200 to """{"user":{"id":"me","role":"user"}}"""),
         BOTS to (200 to "[]"),
         SAVE_THEME to (200 to """{"status":true}"""),
-        "GET /v1/group-chats" to (200 to """{"groups":[]}"""),
     )
     val held = mutableListOf<Pair<String, CompletableDeferred<Pair<Int, String>>>>()
 
@@ -271,6 +269,21 @@ class HomeTests {
     }
 
     @Test
+    fun startingUpLoadsDesktopAvailabilityWithoutOpeningSettings() = runTest {
+        val transport = SettingsTransport()
+        transport.responses["GET /v1/capabilities"] =
+            200 to """{"coding":false,"desktop":true,"jobKinds":["desktop"]}"""
+        val model = model(transport)
+
+        model.refresh()
+        runCurrent()
+
+        assertTrue(model.desktopAvailable)
+        assertTrue(model.jobsAvailable)
+        assertNull(model.route)
+    }
+
+    @Test
     fun aDeletedBotLeavesNoStaleSelectionOnHome() = runTest {
         val transport = SettingsTransport()
         transport.responses[BOTS] = 200 to """[${agentFixture("a2")}]"""
@@ -314,7 +327,7 @@ class HomeTests {
     fun homeReadsEveryBotsLiveStatus() = runTest {
         val transport = SettingsTransport()
         transport.responses["GET /v1/agents/a1/chat?limit=1"] =
-            200 to snapshotFixture(ChatSnapshot(agentId = "a1", status = "running"))
+            200 to snapshotFixture(ChatSnapshot(agentId = "a1", status = "working"))
         transport.responses["GET /v1/agents/a2/chat?limit=1"] =
             200 to snapshotFixture(ChatSnapshot(agentId = "a2", status = "idle"))
         val model = model(transport)
@@ -333,13 +346,8 @@ class CommandPaletteTests {
         Agent(id = "a2", name = "Atlas", enabled = false),
         Agent(id = "pending:1", name = "Saving", enabled = true),
     )
-    private val groups = listOf(
-        GroupChat("g1", "Family", listOf("a1", "a2"), "t", "t"),
-        GroupChat("pending:2", "Unsaved", listOf("a1", "a2"), "t", "t"),
-    )
-
     private fun sections(agents: List<Agent> = bots, theme: ThemeChoice = ThemeChoice.System) =
-        paletteSections(agents, groups, theme)
+        paletteSections(agents, theme)
 
     private fun titles(list: List<PaletteSection>, heading: String) =
         list.firstOrNull { it.heading == heading }?.items?.map { it.title }.orEmpty()
@@ -347,9 +355,8 @@ class CommandPaletteTests {
     @Test
     fun itOffersWhatTheWebsiteOffers() {
         val all = sections()
-        assertEquals(listOf("Bots", "Group chats", "Create", "Workspace", "Settings", "Theme"), all.map { it.heading })
-        assertEquals(listOf("Family"), titles(all, "Group chats"))
-        assertEquals(listOf("New bot", "New group chat"), titles(all, "Create"))
+        assertEquals(listOf("Bots", "Create", "Workspace", "Settings", "Theme"), all.map { it.heading })
+        assertEquals(listOf("New bot"), titles(all, "Create"))
         assertEquals("General", titles(all, "Settings").first())
         assertEquals(listOf("System theme", "Light theme", "Dark theme"), titles(all, "Theme"))
     }
@@ -364,11 +371,6 @@ class CommandPaletteTests {
         val all = sections(theme = ThemeChoice.Dark)
         assertEquals(listOf(null, "Paused"), all.first().items.map { it.note })
         assertEquals(listOf(null, null, "Current"), all.last().items.map { it.note })
-    }
-
-    @Test
-    fun aGroupNeedsTwoBots() {
-        assertEquals(listOf("New bot"), titles(sections(agents = bots.take(1)), "Create"))
     }
 
     @Test
@@ -434,8 +436,6 @@ class CommandPaletteActionTests {
         val model = model()
         model.runPalette(PaletteAction.NewBot)
         assertTrue(model.agentDraft?.isNew == true)
-        model.runPalette(PaletteAction.NewGroup)
-        assertEquals(Route.NewGroup, model.route)
     }
 
     @Test

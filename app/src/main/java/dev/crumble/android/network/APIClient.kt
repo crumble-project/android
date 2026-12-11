@@ -1,22 +1,13 @@
 package dev.crumble.android.network
 
-import dev.crumble.android.generated.AssignSkillBotRequest
-import dev.crumble.android.generated.BrowseSkillRepositoryRequest
 import dev.crumble.android.generated.Capabilities
 import dev.crumble.android.generated.CreateEventSourceRequest
 import dev.crumble.android.generated.CreateEventSourceResponse
-import dev.crumble.android.generated.CreateSkillRequest
-import dev.crumble.android.generated.CreateSkillRequestDocumentsItem
 import dev.crumble.android.generated.DesktopControl
 import dev.crumble.android.generated.DesktopViewer
-import dev.crumble.android.generated.GroupChat
-import dev.crumble.android.generated.InstallSkillsRequest
 import dev.crumble.android.generated.LearnedChange
-import dev.crumble.android.generated.PendingSkillUpdate
 import dev.crumble.android.generated.PutDesktopControlRequest
 import dev.crumble.android.generated.ScriptRun
-import dev.crumble.android.generated.SkillCheck
-import dev.crumble.android.generated.SkillListing
 import dev.crumble.android.generated.SkillPackage
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.ActivityFeedResponse
@@ -25,7 +16,6 @@ import dev.crumble.android.model.ChatSnapshot
 import dev.crumble.android.model.CrumbleJson
 import dev.crumble.android.model.CrumblePatchJson
 import dev.crumble.android.model.Execution
-import dev.crumble.android.model.GroupSnapshot
 import dev.crumble.android.model.JobKind
 import dev.crumble.android.model.JobRef
 import dev.crumble.android.model.JobSummary
@@ -35,13 +25,11 @@ import dev.crumble.android.model.ModelSummary
 import dev.crumble.android.model.PendingAttachment
 import dev.crumble.android.generated.OptionalField
 import dev.crumble.android.generated.PreviewReasoningRequest
-import dev.crumble.android.generated.PreviewScheduleRequest
 import dev.crumble.android.model.EventSource
 import dev.crumble.android.model.Schedule
 import dev.crumble.android.model.SharedSkill
 import dev.crumble.android.model.nilIfEmpty
 import dev.crumble.android.push.PushInfo
-import dev.crumble.android.push.ChatAttentionChat
 import dev.crumble.android.generated.PutChatAttentionViewRequest
 import dev.crumble.android.generated.PutChatAttentionViewRequestChat
 import dev.crumble.android.generated.PostChatAttentionSeenRequest
@@ -71,8 +59,6 @@ import kotlinx.serialization.json.decodeFromJsonElement
 
 const val CHANGES_PAGE = 50
 private const val SCRIPT_RUNS_PAGE = 20L
-// The server reads GitHub while these run.
-private const val GITHUB_TIMEOUT_MS = 60_000
 
 data class APIError(
     val method: String,
@@ -288,25 +274,9 @@ class APIClient(
         return (response?.get("token") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
     }
 
-    suspend fun heldActions(agentID: String) = operations.listAgentHeldActions(agentID)
-    suspend fun approveHeldAction(agentID: String, id: String) { operations.approveAgentHeldAction(agentID, id) }
-    suspend fun declineHeldAction(agentID: String, id: String, reason: String) {
-        operations.declineAgentHeldAction(request(if (reason.isEmpty()) emptyMap() else strings("reason" to reason)), agentID, id)
-    }
     suspend fun previewReasoning(provider: String, model: String, thinkingLevel: String) = operations.previewReasoning(
         PreviewReasoningRequest(provider, model, OptionalField.Present(thinkingLevel)),
     )
-    suspend fun previewSchedule(cron: String?, runAt: String?, eventSourceID: String?, timezone: String) = operations.previewSchedule(
-        PreviewScheduleRequest(
-            OptionalField.Present(cron),
-            OptionalField.Present(runAt),
-            OptionalField.Present(eventSourceID), timezone,
-        ),
-    )
-    suspend fun codingJobs(agentID: String) = operations.listCodingJobs(agentID).jobs
-    suspend fun answerCodingJob(agentID: String, job: String, questionID: String, text: String) {
-        operations.answerCodingJob(request(strings("questionId" to questionID, "text" to text)), agentID, job)
-    }
     suspend fun botRequests(agentID: String) = operations.listBotRequests(agentID)
     suspend fun jobs(agentID: String, kind: JobKind): List<JobSummary> = when (kind) {
         JobKind.coding -> operations.listCodingJobs(agentID).jobs.map { it.domain() }
@@ -320,18 +290,15 @@ class APIClient(
         operations.approveBotRequest(request(proposal?.let { mapOf("proposal" to JsonObject(it)) }.orEmpty()), agentID, id).agent.domain()
     suspend fun declineBotRequest(agentID: String, id: String) { operations.declineBotRequest(agentID, id) }
 
-    suspend fun callRequests(agentID: String) = operations.listCallRequests(agentID)
-    suspend fun approveCallRequest(agentID: String, id: String) = operations.approveCallRequest(agentID, id)
-    suspend fun declineCallRequest(agentID: String, id: String) = operations.declineCallRequest(agentID, id)
-    suspend fun callRequestTranscript(agentID: String, id: String, limit: Int): ChatHistoryResponse =
-        operations.getCallRequestTranscript(agentID, id, limit.toLong()).domain()
-
     suspend fun agents(): List<Agent> = operations.listAgents().map { it.domain() }
+    suspend fun agent(id: String): Agent = operations.getAgent(id).domain()
 
     suspend fun createAgent(agent: Agent): Agent = operations.createAgent(agent.wire()).domain()
 
     suspend fun updateAgent(id: String, patch: Map<String, JsonElement>): Agent =
-        requireNotNull(operations.updateAgent(request(patch), id)).domain()
+        requireNotNull(operations.updateAgent(request(patch.filterNot { (key, value) ->
+            key == "expectedProfileRevision" && value == kotlinx.serialization.json.JsonNull
+        }), id)).domain()
 
     suspend fun deleteAgent(id: String) = operations.deleteAgent(id)
     suspend fun duplicateAgent(id: String): Agent = requireNotNull(operations.duplicateAgent(id)).domain()
@@ -364,30 +331,6 @@ class APIClient(
             onEvent(CrumblePatchJson.decodeFromString<dev.crumble.android.generated.SnapshotEventPayload>(it).domain())
         }
 
-    suspend fun groupChats(): List<GroupChat> = operations.listGroupChats()
-    suspend fun groupChat(id: String): GroupChat = operations.getGroupChat(id)
-    suspend fun createGroupChat(name: String, memberIDs: List<String>): GroupChat =
-        operations.createGroupChat(dev.crumble.android.generated.CreateGroupChatRequest(name, memberIDs))
-    suspend fun updateGroupChat(id: String, name: String, memberIDs: List<String>): GroupChat =
-        operations.updateGroupChat(dev.crumble.android.generated.UpdateGroupChatRequest(OptionalField.Present(name), OptionalField.Present(memberIDs)), id)
-    suspend fun deleteGroupChat(id: String) = operations.deleteGroupChat(id)
-    suspend fun groupSnapshot(id: String): GroupSnapshot = operations.getGroupChatSnapshot(id).domain()
-    suspend fun groupHistory(id: String, before: String, limit: Int): ChatHistoryResponse =
-        operations.getGroupChatHistory(id, limit.toLong(), before).domain()
-    suspend fun uploadGroupFile(id: String, file: PendingAttachment): String =
-        operations.uploadGroupFile(file.data, id, escape(file.name), file.mimeType, timeoutMs = 120_000).file.id
-
-    suspend fun sendGroupMessage(id: String, content: String, requestID: String, replyTo: String, files: List<String> = emptyList()) {
-        operations.sendGroupMessage(request(messageFields(content, requestID, replyTo, files)), id, timeoutMs = if (files.isEmpty()) 20_000 else 120_000)
-    }
-    suspend fun groupFile(id: String, fileID: String): ByteArray = operations.getGroupFile(id, fileID)
-    suspend fun stopGroupChat(id: String) = operations.stopGroupChat(id)
-
-    suspend fun groupChatEvents(id: String, onEvent: suspend (GroupSnapshot) -> Unit): Nothing =
-        events(operations.streamGroupChatEvents(id, timeoutMs = 24 * 60 * 60 * 1000), SSEParser(accepting = setOf("snapshot"), requiresAgent = false)) {
-            onEvent(CrumblePatchJson.decodeFromString<dev.crumble.android.generated.GroupChatSnapshot>(it).domain())
-        }
-
     suspend fun desktopRunning(agentID: String): Boolean = operations.getDesktopStatus(agentID).running
     suspend fun createDesktopViewer(agentID: String, passive: Boolean = false): DesktopViewer =
         operations.createDesktopViewer(agentID, if (passive) "true" else null)
@@ -402,10 +345,13 @@ class APIClient(
             onEvent(CrumbleJson.decodeFromString<DesktopControl>(it))
         }
 
-    suspend fun activityEvents(onEvent: suspend (dev.crumble.android.model.ActivityEvent) -> Unit): Nothing =
-        events(operations.streamActivityEvents(timeoutMs = 24 * 60 * 60 * 1000), SSEParser(accepting = setOf("activity"))) {
-            onEvent(CrumblePatchJson.decodeFromString<dev.crumble.android.generated.ActivityEventPayload>(it).domain())
+    suspend fun activityEvents(onEvent: suspend (dev.crumble.android.model.ActivityEvent) -> Unit): Nothing {
+        val parser = SSEParser(accepting = setOf("activity", "bot-status"))
+        events(operations.streamActivityEvents(timeoutMs = 24 * 60 * 60 * 1000), parser) {
+            val event = CrumblePatchJson.decodeFromString<dev.crumble.android.model.ActivityEvent>(it)
+            onEvent(if (parser.lastEventType == "bot-status") event.copy(type = "bot-status") else event)
         }
+    }
 
     private suspend fun events(
         request: HttpRequestData,
@@ -461,56 +407,17 @@ class APIClient(
         }
     }
 
-    suspend fun memories(agentID: String?): List<Memory> =
-        (if (agentID == null) operations.listSharedMemories() else operations.listAgentMemories(agentID)).map { it.domain() }
-    suspend fun addMemory(agentID: String?, content: String): Memory =
-        (if (agentID == null) operations.createSharedMemory(request(strings("content" to content)))
-        else operations.createAgentMemory(request(strings("content" to content)), agentID)).domain()
-    suspend fun updateMemory(agentID: String?, memoryID: String, content: String): Memory =
-        requireNotNull(if (agentID == null) operations.updateSharedMemory(request(strings("content" to content)), memoryID)
-        else operations.updateAgentMemory(request(strings("content" to content)), agentID, memoryID)).domain()
-    suspend fun deleteMemory(agentID: String?, memoryID: String) {
-        if (agentID == null) operations.deleteSharedMemory(memoryID) else operations.deleteAgentMemory(agentID, memoryID)
-    }
-
     suspend fun sharedSkills(): List<SharedSkill> = operations.listSkills().map { it.domain() }
-    suspend fun createSharedSkill(name: String, instructions: String): SharedSkill = operations.createSkill(request(strings("name" to name, "instructions" to instructions))).domain()
-    suspend fun updateSharedSkill(id: String, name: String, instructions: String): SharedSkill = requireNotNull(operations.updateSkill(request(strings("name" to name, "instructions" to instructions)), id)).domain()
-    suspend fun deleteSharedSkill(id: String) = operations.deleteSkill(id)
-    suspend fun skillPackage(id: String): SkillPackage = operations.getSkill(id)
-    suspend fun copySharedSkill(full: SkillPackage): SharedSkill = operations.createSkill(
-        CreateSkillRequest(
-            name = "${full.name} copy".take(100),
-            description = OptionalField.Present(full.description),
-            instructions = full.instructions,
-            documents = OptionalField.Present(full.documents.map { CreateSkillRequestDocumentsItem(it.path, it.content) }),
-        ),
-    ).domain().copy(description = full.description, source = "shared")
     suspend fun botSkills(agentID: String): List<SkillPackage> = operations.listAgentSkills(agentID)
-    suspend fun createBotSkill(agentID: String, name: String, instructions: String): SkillPackage =
-        operations.createAgentSkill(request(strings("name" to name, "instructions" to instructions)), agentID)
-    suspend fun updateBotSkill(agentID: String, skillID: String, name: String, instructions: String): SkillPackage =
-        requireNotNull(operations.updateAgentSkill(request(strings("name" to name, "instructions" to instructions)), agentID, skillID))
     suspend fun pinBotSkill(agentID: String, skillID: String, pinned: Boolean): SkillPackage =
         requireNotNull(operations.updateAgentSkill(request(mapOf("pinned" to JsonPrimitive(pinned))), agentID, skillID))
     suspend fun deleteBotSkill(agentID: String, skillID: String) = operations.deleteAgentSkill(agentID, skillID)
-    /** Returns whether the bot already had the requested state. */
-    suspend fun assignSkill(skillID: String, botID: String, assigned: Boolean): Boolean =
-        operations.assignSkillBot(AssignSkillBotRequest(botID, assigned), skillID).skipped
-    suspend fun browseSkills(location: String): SkillListing =
-        operations.browseSkillRepository(BrowseSkillRepositoryRequest(location), timeoutMs = GITHUB_TIMEOUT_MS)
-    suspend fun installSkills(listing: SkillListing, paths: Set<String>, botIDs: Set<String>): List<SkillPackage> = operations.installSkills(
-        InstallSkillsRequest(listing.repository, listing.branch, listing.commit, paths.toList(), OptionalField.Present(botIDs.toList())),
-        timeoutMs = GITHUB_TIMEOUT_MS,
-    )
-    suspend fun checkSkillUpdates(): SkillCheck = operations.checkSkillUpdates(timeoutMs = GITHUB_TIMEOUT_MS)
-    suspend fun pendingSkillUpdate(id: String): PendingSkillUpdate = operations.getPendingSkillUpdate(id, timeoutMs = GITHUB_TIMEOUT_MS)
-    suspend fun applySkillUpdate(id: String): SkillPackage = operations.applySkillUpdate(id, timeoutMs = GITHUB_TIMEOUT_MS)
+
     suspend fun changes(before: String? = null, limit: Int = CHANGES_PAGE): List<LearnedChange> = operations.listChanges(limit.toLong(), before)
     suspend fun revertChange(id: String): LearnedChange = operations.revertChange(id)
     suspend fun schedules(): List<Schedule> = operations.listSchedules().map { it.domain() }
-    suspend fun createSchedule(payload: Map<String, JsonElement>): Schedule = operations.createSchedule(request(payload)).domain()
-    suspend fun updateSchedule(id: String, patch: Map<String, JsonElement>): Schedule = requireNotNull(operations.updateSchedule(request(patch), id)).domain()
+    suspend fun updateSchedule(id: String, enabled: Boolean): Schedule =
+        requireNotNull(operations.updateSchedule(dev.crumble.android.generated.UpdateScheduleRequest(enabled), id)).domain()
     suspend fun deleteSchedule(id: String) = operations.deleteSchedule(id)
     suspend fun runSchedule(id: String): Execution {
         val response = operations.runSchedule(id)
@@ -539,11 +446,11 @@ class APIClient(
     suspend fun registerPushDevice(installationId: String, registration: PushRegistration): PushRegistrationResult =
         operations.putPushDevice(registration.wire(), pushInstallationPath(installationId)).domain()
     suspend fun unregisterPushDevice(installationId: String) = operations.deletePushDevice(pushInstallationPath(installationId))
-    suspend fun putChatAttentionView(viewID: String, chat: ChatAttentionChat?) {
-        operations.putChatAttentionView(PutChatAttentionViewRequest(chat?.let { PutChatAttentionViewRequestChat(it.kind, it.id) }), viewID)
+    suspend fun putChatAttentionView(viewID: String, chat: String?) {
+        operations.putChatAttentionView(PutChatAttentionViewRequest(chat?.let { PutChatAttentionViewRequestChat("bot", it) }), viewID)
     }
-    suspend fun postChatAttentionSeen(chat: ChatAttentionChat, eventIDs: List<String>) {
-        operations.postChatAttentionSeen(PostChatAttentionSeenRequest(PostChatAttentionSeenRequestChat(chat.kind, chat.id), eventIDs))
+    suspend fun postChatAttentionSeen(chat: String, eventIDs: List<String>) {
+        operations.postChatAttentionSeen(PostChatAttentionSeenRequest(PostChatAttentionSeenRequestChat("bot", chat), eventIDs))
     }
     private fun pushInstallationPath(installationId: String): String {
         require(installationId.isNotBlank()) { "installationId must not be blank" }
@@ -574,6 +481,8 @@ class SSEParser(
 ) {
     private val data = mutableListOf<String>()
     private var eventType = "message"
+    var lastEventType: String? = null
+        private set
 
     class InvalidPayload(val reason: String) : Exception(reason)
 
@@ -599,6 +508,7 @@ class SSEParser(
         val payload = data.joinToString("\n")
         data.clear()
         if (!accepting.contains(currentEvent)) return null
+        lastEventType = currentEvent
         val element = try {
             CrumbleJson.parseToJsonElement(payload) as? JsonObject
         } catch (_: Exception) {

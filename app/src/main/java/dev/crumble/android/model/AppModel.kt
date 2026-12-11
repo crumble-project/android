@@ -9,20 +9,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.crumble.android.generated.BotAvatarDefinition
 import dev.crumble.android.generated.LearnedChange
-import dev.crumble.android.generated.MemorySource
 import dev.crumble.android.generated.ScriptRun
 import dev.crumble.android.generated.SkillPackage
 import dev.crumble.android.generated.BotRequest
-import dev.crumble.android.generated.CallRequest
 import dev.crumble.android.generated.CredentialRequest
 import dev.crumble.android.generated.Credentials
 import dev.crumble.android.generated.LoginRequest
 import dev.crumble.android.generated.Logins
 import dev.crumble.android.generated.PasswordManager
 import dev.crumble.android.generated.Capabilities
-import dev.crumble.android.generated.CodingJob
-import dev.crumble.android.generated.GroupChat
-import dev.crumble.android.generated.HeldAction
 import dev.crumble.android.network.APIClient
 import dev.crumble.android.network.APIError
 import dev.crumble.android.network.CHANGES_PAGE
@@ -32,7 +27,6 @@ import dev.crumble.android.network.domain
 import dev.crumble.android.network.edited
 import dev.crumble.android.network.friendlyError
 import dev.crumble.android.push.ChatAttention
-import dev.crumble.android.push.ChatAttentionChat
 import dev.crumble.android.storage.CredentialStore
 import dev.crumble.android.storage.InMemoryCredentialStore
 import dev.crumble.android.ui.BotState
@@ -43,7 +37,6 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import dev.crumble.android.generated.ReasoningPreview
-import dev.crumble.android.generated.SchedulePreview
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
@@ -77,7 +70,6 @@ val SETTINGS_PAGES: List<Route> get() = SETTINGS_GROUPS.flatten()
 
 sealed class Route {
     data class AgentChat(val id: String) : Route()
-    data class GroupChat(val id: String) : Route()
     data object Memory : Route()
     data object Skills : Route()
     data object Tasks : Route()
@@ -87,21 +79,18 @@ sealed class Route {
     data object General : Route()
     data object Account : Route()
     data object NewChat : Route()
-    data object NewGroup : Route()
 
     /** Where Back leads. Null is Home. */
     val parent: Route?
         get() = when {
             this in SETTINGS_PAGES -> Settings
             this in WORKSPACE_PAGES || this == Settings -> Account
-            this == NewGroup -> NewChat
             else -> null
         }
 
     val title: String
         get() = when (this) {
             is AgentChat -> "Chat"
-            is GroupChat -> "Group chat"
             Memory -> "Memory"
             Skills -> "Skills"
             Tasks -> "Automations"
@@ -111,7 +100,6 @@ sealed class Route {
             General -> "General"
             Account -> "Account"
             NewChat -> "New chat"
-            NewGroup -> "New group chat"
         }
 }
 
@@ -119,6 +107,8 @@ data class AgentDraft(
     val id: UUID = UUID.randomUUID(),
     val isNew: Boolean,
     val agentID: String,
+    val profileRevision: String? = null,
+    var memory: String = "",
     var name: String = "",
     var description: String = "",
     var enabled: Boolean = true,
@@ -154,6 +144,7 @@ data class MemoryDraft(
     val id: UUID = UUID.randomUUID(),
     val memoryID: String,
     var content: String,
+    val profileRevision: String? = null,
     /** The owner is fixed when editing; null means shared. */
     var agentID: String? = null,
 )
@@ -172,6 +163,7 @@ data class SkillDraft(
 /** The Avatars page: a definition being tried, and the bot it saves to, if any. */
 data class AvatarPage(
     val botID: String = "",
+    val profileRevision: String? = null,
     val value: BotAvatarDefinition = placeholderAvatar("crumble"),
     val saving: Boolean = false,
     val saved: Boolean = false,
@@ -210,8 +202,6 @@ private fun defaultAppScope(): CoroutineScope {
 }
 
 private const val DECISION_POLL_MS = 5_000L
-private const val CALL_TRANSCRIPT_POLL_MS = 2_000L
-private const val CALL_TRANSCRIPT_PAGE_SIZE = 200
 private const val BOT_STATUS_POLL_MS = 5_000L
 private const val JOB_REFRESH_MS = 3_000L
 private const val IDLE_JOB_REFRESH_MS = 15_000L
@@ -219,7 +209,6 @@ private const val DESKTOP_STATUS_MS = 10_000L
 private const val DESKTOP_HAND_BACK_ATTEMPTS = 3
 private const val JOB_PAGE_SIZE = 100
 private const val JOB_TRANSCRIPT_PAGE_SIZE = 200
-private const val GROUP_PAGE_SIZE = 100
 private const val RECENT_CHAT_PREFIX = "recent-chat:"
 private const val COMPOSER_DRAFT_PREFIX = "composer-draft:"
 private const val DRAFT_SAVE_DELAY_MS = 500L
@@ -227,7 +216,6 @@ private const val THEME_KEY = "theme"
 private val DRAFT_TOOLS = setOf("memory", "delegate")
 private const val STILL_SAVING = "That change is still saving. Try again in a moment."
 private const val BOT_RECORD = "agent:"
-private const val GROUP_RECORD = "group:"
 private const val MEMORY_RECORD = "memory:"
 private const val SCHEDULE_RECORD = "schedule:"
 private const val SKILL_RECORD = "skill:"
@@ -261,7 +249,6 @@ class AppModel(
     }
 
     private var botSnapshotRevision = 0
-    private var groupSnapshotRevision = 0
     private var attentionRefresh: Job? = null
 
     fun updateChatAttention() {
@@ -271,12 +258,7 @@ class AppModel(
     var serverURL by mutableStateOf("http://127.0.0.1:7337")
     var token by mutableStateOf("")
     var email by mutableStateOf("")
-    var heldActions by mutableStateOf<List<HeldAction>>(emptyList())
-    var codingJobs by mutableStateOf<List<CodingJob>>(emptyList())
     var botRequests by mutableStateOf<List<BotRequest>>(emptyList())
-    var callRequests by mutableStateOf<List<CallRequest>>(emptyList())
-    var callTranscript by mutableStateOf<CallTranscript?>(null)
-    private var callTranscriptJob: Job? = null
     var decisionsLoaded by mutableStateOf(false)
     var decisionsFailed by mutableStateOf(false)
     var decidingIDs by mutableStateOf<Set<String>>(emptySet())
@@ -391,12 +373,8 @@ class AppModel(
     private val unsavedDrafts = mutableMapOf<String, String>()
     private var draftSave: Job? = null
 
-    private fun botDraft(id: String) = composerDraftKey("bot", id)
-
-    private fun groupDraftKey(id: String) = composerDraftKey("group", id)
-
-    private fun composerDraftKey(kind: String, id: String): String? =
-        if (id.isEmpty() || client?.token.isNullOrEmpty()) null else "$COMPOSER_DRAFT_PREFIX${sessionDigest()}:$kind:$id"
+    private fun botDraft(id: String): String? =
+        if (id.isEmpty() || client?.token.isNullOrEmpty()) null else "$COMPOSER_DRAFT_PREFIX${sessionDigest()}:bot:$id"
 
     // Encrypting on every keystroke would slow typing, so the store sees the text once it settles.
     private fun saveDraft(key: String?, text: String) {
@@ -445,21 +423,6 @@ class AppModel(
     private val pendingSends = mutableMapOf<String, MutableMap<String, PendingSend>>()
     private val pendingPreviews = mutableMapOf<String, PendingPreview>()
 
-    var groupChats by mutableStateOf<List<GroupChat>>(emptyList())
-    var groupsFailed by mutableStateOf(false)
-    var groupConversation by mutableStateOf<GroupConversation?>(null)
-        private set
-    var groupDraft by mutableStateOf<GroupDraft?>(null)
-
-    /** Drafts and unconfirmed messages stay with their group while the owner is elsewhere. */
-    var groupComposers by mutableStateOf<Map<String, ChatComposer>>(emptyMap())
-        private set
-    var groupOutgoing by mutableStateOf<Map<String, List<Message>>>(emptyMap())
-        private set
-    private val groupSends = mutableMapOf<String, PendingSend>()
-    private var groupStream: Job? = null
-    private var groupVersion = 0
-
     /** File bytes are scoped to the connection and chat; screenshots retain their entry/index key. */
     var attachmentBytes by mutableStateOf<Map<String, ByteArray>>(emptyMap())
         private set
@@ -495,15 +458,7 @@ class AppModel(
     var sharedSkills by mutableStateOf<List<SharedSkill>>(emptyList())
     var agentSkills by mutableStateOf<Map<String, List<SkillPackage>>>(emptyMap())
     var agentSkillErrors by mutableStateOf<Map<String, String>>(emptyMap())
-    var selectedSkills by mutableStateOf<Set<String>>(emptySet())
-    var bulkReport by mutableStateOf<List<BulkMessage>>(emptyList())
-    var checkingSkillUpdates by mutableStateOf(false)
         private set
-    var skillCheckFailures by mutableStateOf<List<String>>(emptyList())
-    var skillInstall by mutableStateOf<SkillInstallForm?>(null)
-    private var skillBrowseVersion = 0
-    var installedSkill by mutableStateOf<InstalledSkillView?>(null)
-    var skillUpdate by mutableStateOf<SkillUpdateView?>(null)
     var changes by mutableStateOf<List<LearnedChange>>(emptyList())
     var showingChanges by mutableStateOf(false)
     var changesLoading by mutableStateOf(false)
@@ -524,6 +479,10 @@ class AppModel(
     var taskTab by mutableStateOf(TaskTab.Tasks)
         private set
     var capabilities by mutableStateOf<Capabilities?>(null)
+    val desktopAvailable: Boolean
+        get() = capabilities?.desktop == true
+    val jobsAvailable: Boolean
+        get() = jobs.isNotEmpty() || capabilities?.coding == true || desktopAvailable
     var eventSources by mutableStateOf<List<EventSource>>(emptyList())
     var eventSourcesLoaded by mutableStateOf(false)
     var eventSourcesError by mutableStateOf("")
@@ -541,13 +500,6 @@ class AppModel(
 
     var agentDraft by mutableStateOf<AgentDraft?>(null)
     var memoryDraft by mutableStateOf<MemoryDraft?>(null)
-    private var taskDraftState by mutableStateOf<TaskDraft?>(null)
-    var taskDraft: TaskDraft?
-        get() = taskDraftState
-        set(value) {
-            if (taskDraftState?.let(::scheduleKey) != value?.let(::scheduleKey)) schedulePreviewState = null
-            taskDraftState = value
-        }
     var eventSourceDraft by mutableStateOf<EventSourceDraft?>(null)
     var skillDraft by mutableStateOf<SkillDraft?>(null)
     var showingPalette by mutableStateOf(false)
@@ -629,34 +581,47 @@ class AppModel(
         }
     }
 
-    /** The live stream the sidebar reports: the open group chat's, or else the bot chat's. */
-    val liveStatus: String
-        get() = groupConversation?.streamStatus ?: streamStatus
-
     val selectedAgent: Agent?
         get() = agents.firstOrNull { it.id == selectedAgentID }
 
-    fun botState(agent: Agent): BotState {
-        if (!agent.enabled) return BotState.sleeping
-        return if (isWorking(agent.id)) BotState.working else BotState.idle
+    fun botState(agent: Agent): BotState = when {
+        isWorking(agent.id) -> BotState.working
+        !agent.enabled && (agent.status == null || agent.status == "idle") -> BotState.sleeping
+        else -> BotState.idle
     }
 
-    /** No server event announces a turn, so bots without an open stream come from `refreshBotStatuses`. */
+    /** Authoritative bot status wins over chat execution state and local delivery state. */
     fun isWorking(agentID: String): Boolean {
-        val live = snapshot?.takeIf { agentID == selectedAgentID && route !is Route.GroupChat }
+        val status = agents.firstOrNull { it.id == agentID }?.status
+        if (status != null) return status == "working" || status == "thinking"
+        val live = snapshot?.takeIf { agentID == selectedAgentID }
         return live?.isRunning ?: (agentID in workingBots)
+    }
+
+    private var botStatusRevision = 0L
+
+    private fun updateBotStatus(agentID: String, status: String) {
+        botStatusRevision += 1
+        agents = agents.map { if (it.id == agentID) it.copy(status = status) else it }
     }
 
     /** Reads every bot's status. A failed read keeps what was known rather than calling the bot idle. */
     suspend fun refreshBotStatuses() {
         val api = client ?: return
         val gen = generation
+        val revision = botStatusRevision
         val ids = agents.filter { it.enabled && !it.id.startsWith("pending:") }.map { it.id }
         val results = coroutineScope {
             ids.map { id -> async { id to attempt { api.chat(id, limit = 1) } } }.awaitAll()
         }
         if (generation != gen) return
-        val running = results.mapNotNull { (id, result) -> result.getOrNull()?.let { id to it.isRunning } }.toMap()
+        if (client !== api || botStatusRevision != revision) return
+        results.forEach { (id, result) -> result.getOrNull()?.status?.let { updateBotStatus(id, it) } }
+        val running = results.mapNotNull { (id, result) ->
+            result.getOrNull()?.let { chat ->
+                id to (chat.status?.let { it == "thinking" || it == "working" } ?: chat.isRunning)
+            }
+        }.toMap()
         val known = agents.mapTo(HashSet()) { it.id }
         workingBots = (workingBots.filterTo(HashSet()) { running[it] != false } + running.filterValues { it }.keys)
             .filterTo(HashSet()) { it in known }
@@ -785,8 +750,8 @@ class AppModel(
 
     fun refresh() {
         loadAccount()
-        loadGroupChats()
         loadBotList()
+        loadCapabilities()
     }
 
     private fun loadBotList() {
@@ -802,7 +767,7 @@ class AppModel(
                     if (agents.none { it.id == chosen }) {
                         chosen = agents.firstOrNull { !it.id.startsWith("pending:") }?.id ?: ""
                     }
-                    val inConversation = route is Route.AgentChat || route is Route.GroupChat
+                    val inConversation = route is Route.AgentChat
                     if (chosen.isEmpty() || (!inConversation && chosen != selectedAgentID)) {
                         cancelStream()
                         switchComposer(chosen)
@@ -827,7 +792,6 @@ class AppModel(
                     selectAgent(to.id)
                 }
             }
-            is Route.GroupChat -> if (route != to) openGroupChat(to.id)
             else -> openPanel(to)
         }
     }
@@ -847,7 +811,6 @@ class AppModel(
     fun selectAgent(id: String) {
         if (route != Route.AgentChat(id)) clearSecretDrafts()
         if (id != selectedAgentID) showingBotDetails = false
-        closeGroupChat()
         stopChat()
         // A refresh reselects the same bot, which must not take the desktop away from its owner.
         if (botDesktop?.agentID != id) closeBotDesktop()
@@ -856,10 +819,7 @@ class AppModel(
         switchComposer(id)
         selectedAgentID = id
         route = Route.AgentChat(id)
-        heldActions = emptyList()
-        codingJobs = emptyList()
         botRequests = emptyList()
-        callRequests = emptyList()
         decisionsLoaded = false
         decisionsFailed = false
         decisionErrors = emptyMap()
@@ -925,6 +885,7 @@ class AppModel(
         }
         messages = reconcileDeletedFiles("bot/$selectedAgentID", confirmed + local)
         snapshot = incoming.copy(messages = null)
+        incoming.status?.let { updateBotStatus(selectedAgentID, it) }
         cacheRecentChat()
         followDecisions()
         refreshChatJobs()
@@ -942,24 +903,15 @@ class AppModel(
         streamStatus = ""
         decisionsJob?.cancel()
         decisionsKey = ""
-        closeCallTranscript()
         closeJobs()
     }
 
     private fun hasPendingDecision(): Boolean =
         messages.any { message ->
-            message.heldAction?.let { ref -> heldActions.any { it.id == ref.id && it.status == "pending" } } == true ||
-                message.jobQuestion?.let { ref -> codingJobs.any { it.question?.id == ref.id } } == true ||
-                message.botRequest?.let { ref -> botRequests.any { it.id == ref.id && it.status == "pending" } } == true ||
-                message.callRequest?.let { ref -> callRequests.any { it.id == ref.id && (it.status == "pending" || it.status == "calling") } } == true ||
+            message.botRequest?.let { ref -> botRequests.any { it.id == ref.id && it.status == "pending" } } == true ||
                 message.credentialRequest?.let { ref -> botCredentials[selectedAgentID]?.requests?.any { ref.answers(it.name, it.requestedAt) } } == true ||
                 message.loginRequest?.let { ref -> botLogins[selectedAgentID]?.requests?.any { ref.answers(it.name, it.requestedAt) } } == true
         }
-
-    private fun isCallNotice(message: Message) =
-        message.role == "user" && (message.origin?.kind == "call" || message.origin?.kind == "call_request")
-
-    private fun concernsCalls(message: Message) = message.callRequest != null || isCallNotice(message)
 
     private fun secretRefs() = messages.flatMap {
         listOfNotNull(it.credentialRequest?.let(::credentialReadKey), it.loginRequest?.let(::loginReadKey))
@@ -967,20 +919,14 @@ class AppModel(
 
     private suspend fun loadDecisions(api: APIClient, agentID: String) {
         try {
-            val held = if (messages.any { it.heldAction != null }) api.heldActions(agentID) else emptyList()
-            val jobs = if (messages.any { it.jobQuestion != null }) api.codingJobs(agentID) else emptyList()
             val requests = if (messages.any { it.botRequest != null }) api.botRequests(agentID) else emptyList()
-            val calls = if (messages.any(::concernsCalls)) api.callRequests(agentID) else emptyList()
             val asked = secretRefs().toSet()
             val credentialMark = secretMark("credential", agentID)
             val loginMark = secretMark("login", agentID)
             val credentialList = if (messages.any { it.credentialRequest != null }) api.credentials(agentID) else null
             val loginList = if (messages.any { it.loginRequest != null }) api.logins(agentID) else null
             if (selectedAgentID != agentID) return
-            heldActions = held
-            codingJobs = jobs
             botRequests = requests
-            callRequests = calls
             if (credentialList != null && secretSettled("credential", agentID, credentialMark)) botCredentials = botCredentials + (agentID to credentialList)
             if (loginList != null && secretSettled("login", agentID, loginMark)) botLogins = botLogins + (agentID to loginList)
             freshSecretRequests = asked
@@ -998,7 +944,7 @@ class AppModel(
     // Another client, a stopped job, or a restart can settle a decision, so keep reading while one waits.
     private fun followDecisions() {
         val refs = messages.flatMap {
-            listOfNotNull(it.heldAction?.id, it.jobQuestion?.id, it.botRequest?.id, it.callRequest?.id, it.id.takeIf { _ -> isCallNotice(it) })
+            listOfNotNull(it.botRequest?.id)
         } + secretRefs()
         val key = selectedAgentID + "\n" + refs.joinToString("\n")
         val api = client
@@ -1036,20 +982,6 @@ class AppModel(
         }
     }
 
-    fun decideHeldAction(id: String, approve: Boolean, reason: String = "") = decide(id) { api, agentID ->
-        if (approve) api.approveHeldAction(agentID, id) else api.declineHeldAction(agentID, id, reason.trim())
-        null
-    }
-
-    fun answerJobQuestion(job: String, questionID: String, text: String) {
-        val gen = generation
-        decide(questionID) { api, agentID ->
-            api.answerCodingJob(agentID, job, questionID, text)
-            if (jobPanel != null) loadJobs(api, agentID, gen)
-            null
-        }
-    }
-
     fun decideBotRequest(id: String, approve: Boolean) = decide(id) { api, agentID ->
         if (approve) {
             val created = api.approveBotRequest(agentID, id)
@@ -1057,45 +989,6 @@ class AppModel(
         }
         api.declineBotRequest(agentID, id)
         null
-    }
-
-    fun decideCallRequest(id: String, approve: Boolean) = decide(id) { api, agentID ->
-        val decided = if (approve) api.approveCallRequest(agentID, id) else api.declineCallRequest(agentID, id)
-        return@decide {
-            if (selectedAgentID == agentID) callRequests = callRequests.map { if (it.id == decided.id) decided else it }
-        }
-    }
-
-    /** Reads the call's transcript, then follows it every two seconds while the call goes on. */
-    fun openCallTranscript(requestID: String) {
-        val api = client ?: return
-        val agentID = selectedAgentID
-        val gen = generation
-        callTranscriptJob?.cancel()
-        callTranscript = CallTranscript(agentID, requestID)
-        callTranscriptJob = scope.launch {
-            do {
-                // Checked before the read, so a call that ends meanwhile still gets one last read.
-                val calling = callRequests.any { it.id == requestID && it.status == "calling" }
-                try {
-                    val page = api.callRequestTranscript(agentID, requestID, CALL_TRANSCRIPT_PAGE_SIZE)
-                    if (generation != gen || selectedAgentID != agentID) return@launch
-                    callTranscript = CallTranscript(agentID, requestID, callLines(page.messages.orEmpty()), loaded = true)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    if (generation != gen || selectedAgentID != agentID) return@launch
-                    callTranscript = callTranscript?.copy(loaded = true, failed = true)
-                }
-                if (calling) delay(CALL_TRANSCRIPT_POLL_MS)
-            } while (isActive && calling)
-        }
-    }
-
-    fun closeCallTranscript() {
-        callTranscriptJob?.cancel()
-        callTranscriptJob = null
-        callTranscript = null
     }
 
     private fun addCreatedBot(created: Agent) {
@@ -1112,7 +1005,7 @@ class AppModel(
             agentID = "",
             name = proposal.name,
             description = proposal.description.orEmpty(),
-            enabled = proposal.enabled ?: true,
+            enabled = true,
             provider = proposal.provider.orEmpty(),
             model = proposal.model.orEmpty(),
             instructions = proposal.instructions.orEmpty(),
@@ -1123,8 +1016,6 @@ class AppModel(
             toolsMemory = "memory" in tools,
             toolsDelegate = "delegate" in tools,
             mcpServers = proposal.mcpServers.orEmpty().toSet(),
-            skills = proposal.skills.orEmpty().map { Skill(name = it.name, instructions = it.instructions) },
-            sharedSkills = proposal.sharedSkills.orEmpty().toSet(),
             botRequestID = id,
             otherTools = tools.toSet() - DRAFT_TOOLS,
             webSearchProvider = proposal.webSearchProvider,
@@ -1222,7 +1113,7 @@ class AppModel(
             while (isActive) {
                 loadJobs(api, agentID)
                 val panel = jobPanel
-                val status = panel?.let { open -> jobs.firstOrNull { it.ref == open.job }?.status }
+                val status = panel?.let { open -> jobs.firstOrNull { it.ref.matches(open.job) }?.status }
                 if (panel != null && (!panel.loaded || panel.failed || jobWorking(status) || status != seenStatus)) {
                     loadJobHistory(api, agentID, panel.job, jobPanelVersion)
                 }
@@ -1559,13 +1450,15 @@ class AppModel(
                 }
                 delay(backoffMs)
                 backoffMs = minOf(backoffMs * 2, 8_000L)
-                // Groups may have changed while the stream was down.
-                if (generation == gen) loadGroupChats()
             }
         }
     }
 
     fun handleActivity(event: ActivityEvent) {
+        if (event.type == "bot-status" && event.status != null) {
+            updateBotStatus(event.agentId, event.status)
+            return
+        }
         if (event.type == "chat-preview" && event.lastMessage != null && pendingPreviews[event.agentId] == null) {
             val idx = agents.indexOfFirst { it.id == event.agentId }
             if (idx >= 0) {
@@ -1582,20 +1475,15 @@ class AppModel(
     private fun refreshAttentionReferences(event: ActivityEvent) {
         val api = client ?: return
         if (!appActive) return
-        val chat = if (!event.groupId.isNullOrEmpty()) ChatAttentionChat("group", event.groupId) else ChatAttentionChat("bot", event.agentId)
+        val chat = event.agentId
         if (route.attentionChat() != chat) return
-        val version = if (chat.kind == "group") groupVersion else selectionVersion
-        val revision = if (chat.kind == "group") groupSnapshotRevision else botSnapshotRevision
+        val version = selectionVersion
+        val revision = botSnapshotRevision
         attentionRefresh?.cancel()
         attentionRefresh = scope.launch {
             try {
-                if (chat.kind == "group") {
-                    val incoming = api.groupSnapshot(chat.id)
-                    if (client === api && route.attentionChat() == chat && groupVersion == version && groupSnapshotRevision == revision) applyGroupSnapshot(incoming)
-                } else {
-                    val incoming = api.chat(chat.id, limit = 5)
-                    if (client === api && route.attentionChat() == chat && selectionVersion == version && botSnapshotRevision == revision) applySnapshot(incoming)
-                }
+                val incoming = api.chat(chat, limit = 5)
+                if (client === api && route.attentionChat() == chat && selectionVersion == version && botSnapshotRevision == revision) applySnapshot(incoming)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1717,9 +1605,22 @@ class AppModel(
         val gen = generation
         scope.launch {
             try {
-                val files = uploadFiles(record, { generation == gen && pendingSends[id]?.get(requestID) === record }) {
-                    api.uploadFile(id, it)
+                fun checkCurrent() {
+                    if (generation != gen || pendingSends[id]?.get(requestID) !== record) {
+                        throw CancellationException("Send no longer belongs to this connection or chat")
+                    }
                 }
+                checkCurrent()
+                val files = record.attachments.map { attachment ->
+                    currentCoroutineContext().ensureActive()
+                    checkCurrent()
+                    record.uploadedFiles[attachment.id] ?: api.uploadFile(id, attachment).also { fileID ->
+                        currentCoroutineContext().ensureActive()
+                        checkCurrent()
+                        record.uploadedFiles[attachment.id] = fileID
+                    }
+                }
+                checkCurrent()
                 api.sendChatMessage(
                     agentID = id,
                     content = record.content,
@@ -1738,28 +1639,6 @@ class AppModel(
             }
             if (pendingPreviews[id]?.requestID == requestID) pendingPreviews.remove(id)
         }
-    }
-
-    private suspend fun uploadFiles(
-        record: PendingSend,
-        isCurrent: () -> Boolean,
-        upload: suspend (PendingAttachment) -> String,
-    ): List<String> {
-        fun checkCurrent() {
-            if (!isCurrent()) throw CancellationException("Send no longer belongs to this connection or chat")
-        }
-        checkCurrent()
-        val files = record.attachments.map { attachment ->
-            currentCoroutineContext().ensureActive()
-            checkCurrent()
-            record.uploadedFiles[attachment.id] ?: upload(attachment).also { id ->
-                currentCoroutineContext().ensureActive()
-                checkCurrent()
-                record.uploadedFiles[attachment.id] = id
-            }
-        }
-        checkCurrent()
-        return files
     }
 
     private fun discardRejectedFiles(record: PendingSend, error: Throwable) {
@@ -1878,404 +1757,6 @@ class AppModel(
         )
     }
 
-    // MARK: Group chats
-
-    /** Reads the sidebar's list. A failure keeps the rows already shown. */
-    fun loadGroupChats() {
-        val api = client ?: return
-        val gen = generation
-        val revision = mutationRevision
-        scope.launch {
-            try {
-                val loaded = api.groupChats()
-                if (generation != gen) return@launch
-                groupsFailed = false
-                if (settledSince(revision, GROUP_RECORD)) loadGroupChats()
-                else groupChats = withLocalChanges(loaded, groupChats, GROUP_RECORD, GroupChat::id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                if (generation == gen) groupsFailed = true
-            }
-        }
-    }
-
-    /** Opens a group chat and follows its event stream. */
-    fun openGroupChat(id: String) {
-        if (id.startsWith("pending:")) return
-        closeGroupChat()
-        clearSecretDrafts()
-        route = Route.GroupChat(id)
-        if (id !in groupComposers) {
-            savedDraft(groupDraftKey(id)).nilIfEmpty?.let { groupComposers = groupComposers + (id to ChatComposer(draft = it)) }
-        }
-        val api = client ?: return
-        val version = groupVersion
-        groupConversation = GroupConversation(id)
-        groupStream = scope.launch {
-            try {
-                val snapshot = api.groupSnapshot(id)
-                if (groupVersion == version) applyGroupSnapshot(snapshot)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (groupVersion != version) return@launch
-                if (e is APIError && e.statusCode == 404) return@launch groupGone(id)
-                updateConversation(id) { it.copy(loadError = friendlyError(e)) }
-            }
-            followGroupChat(api, id, version)
-        }
-    }
-
-    private fun closeGroupChat() {
-        groupStream?.cancel()
-        groupStream = null
-        groupVersion += 1
-        groupConversation = null
-    }
-
-    private fun updateConversation(id: String, change: (GroupConversation) -> GroupConversation) {
-        groupConversation = groupConversation?.let { if (it.groupID == id) change(it) else it }
-    }
-
-    private suspend fun followGroupChat(api: APIClient, id: String, version: Int) {
-        var backoffMs = 500L
-        while (scope.isActive) {
-            try {
-                api.groupChatEvents(id) { snapshot ->
-                    if (groupVersion != version || client !== api) return@groupChatEvents
-                    applyGroupSnapshot(snapshot)
-                    backoffMs = 500L
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (groupVersion != version) return
-                if (e is APIError && e.statusCode == 404) return groupGone(id)
-                if (e is APIError && e.statusCode == 401) {
-                    errorText = friendlyError(e)
-                    updateConversation(id) { it.copy(streamStatus = "Disconnected") }
-                    return
-                }
-                updateConversation(id) { it.copy(streamStatus = "Reconnecting…") }
-            }
-            delay(backoffMs)
-            backoffMs = minOf(backoffMs * 2, 8_000L)
-        }
-    }
-
-    private fun applyGroupSnapshot(incoming: GroupSnapshot) {
-        groupSnapshotRevision += 1
-        val id = incoming.groupChat.id
-        val acknowledged = incoming.messages.mapNotNull { it.requestId }.toSet()
-        val waiting = groupOutgoing[id].orEmpty()
-        if (waiting.any { it.requestId in acknowledged }) {
-            groupOutgoing = groupOutgoing + (id to waiting.filterNot { it.requestId in acknowledged })
-            acknowledged.forEach { groupSends.remove(it) }
-        }
-        val editing = "group:$id" in pendingMutations
-        updateConversation(id) { current ->
-            val merged = current.merging(incoming).let {
-                it.copy(messages = reconcileDeletedFiles("group/$id", it.messages))
-            }
-            if (editing) merged.copy(group = current.group) else merged
-        }
-        if (!editing) writeGroup(incoming.groupChat, adding = true)
-    }
-
-    private fun writeGroup(group: GroupChat, adding: Boolean = false) {
-        if (groupChats.any { it.id == group.id }) {
-            if (group !in groupChats) groupChats = groupChats.map { if (it.id == group.id) group else it }
-        } else if (adding) {
-            groupChats = groupChats + group
-        }
-        updateConversation(group.id) { it.copy(group = group) }
-    }
-
-    /** Another client deleted the group: its stream answers 404, and the chat is no longer anywhere. */
-    private fun groupGone(id: String) {
-        dropGroup(id)
-        if (route == Route.GroupChat(id)) leaveGroupChat()
-    }
-
-    private fun dropGroup(id: String) {
-        groupChats = groupChats.filterNot { it.id == id }
-        groupComposers = groupComposers - id
-        saveDraft(groupDraftKey(id), "")
-        groupOutgoing[id].orEmpty().forEach { message -> groupSends.remove(message.requestId) }
-        groupOutgoing = groupOutgoing - id
-        if (groupDraft?.groupID == id) groupDraft = null
-    }
-
-    private fun leaveGroupChat() {
-        closeGroupChat()
-        val next = agents.firstOrNull { it.id == selectedAgentID } ?: agents.firstOrNull()
-        if (next != null) selectAgent(next.id) else route = null
-    }
-
-    private fun resetGroupChats() {
-        closeGroupChat()
-        if (route is Route.GroupChat) route = null
-        groupChats = emptyList()
-        groupsFailed = false
-        groupComposers = emptyMap()
-        groupOutgoing = emptyMap()
-        groupSends.clear()
-        groupDraft = null
-    }
-
-    fun groupComposer(id: String): ChatComposer = groupComposers[id] ?: ChatComposer()
-
-    fun updateGroupComposer(id: String, change: (ChatComposer) -> ChatComposer) {
-        val current = groupComposer(id)
-        val next = change(current)
-        groupComposers = groupComposers + (id to next)
-        if (next.draft != current.draft) saveDraft(groupDraftKey(id), next.draft)
-    }
-
-    fun addGroupAttachment(id: String, attachment: PendingAttachment) {
-        if (groupComposer(id).attachments.size >= AttachmentLimits.COUNT) {
-            errorText = "A message can carry up to ${AttachmentLimits.COUNT} files."
-            return
-        }
-        updateGroupComposer(id) { it.copy(attachments = it.attachments + attachment) }
-    }
-
-    /** Shows the message at once; it stays until a snapshot confirms it by request ID. */
-    fun sendGroupMessage() {
-        val conversation = groupConversation?.takeIf { it.group != null } ?: return
-        val id = conversation.groupID
-        val composer = groupComposer(id)
-        val content = composer.draft.trim()
-        if (content.isEmpty() && composer.attachments.isEmpty()) return
-        val requestID = newRequestID()
-        val reply = composer.replyTo
-        groupSends[requestID] = PendingSend(content, reply?.entryId.orEmpty(), composer.attachments)
-        val optimistic = Message(
-            id = "local:$requestID",
-            role = "user",
-            content = JsonPrimitive(content),
-            replyTo = reply?.entryId,
-            replyPreview = reply?.text?.nilIfEmpty,
-            timestamp = System.currentTimeMillis(),
-            attachments = composer.attachments.map {
-                AttachmentInfo(it.name, it.mimeType, it.data.size, if (it.isImage) "image" else "file")
-            },
-            requestId = requestID,
-            deliveryState = MessageDeliveryState.sending,
-        )
-        groupOutgoing = groupOutgoing + (id to groupOutgoing[id].orEmpty() + optimistic)
-        updateGroupComposer(id) { ChatComposer() }
-        deliverGroupMessage(id, requestID)
-    }
-
-    /** Re-sends a failed row with its original request ID, so the server can tell it is the same message. */
-    fun retryGroupMessage(message: Message) {
-        val requestID = message.requestId ?: return
-        val id = groupConversation?.groupID ?: return
-        if (message.deliveryState == MessageDeliveryState.failed) deliverGroupMessage(id, requestID)
-    }
-
-    private fun markGroupMessage(id: String, requestID: String, state: MessageDeliveryState) {
-        groupOutgoing = groupOutgoing + (id to groupOutgoing[id].orEmpty().map {
-            if (it.requestId == requestID) it.copy(deliveryState = state) else it
-        })
-    }
-
-    private fun deliverGroupMessage(id: String, requestID: String) {
-        val api = client ?: return
-        val record = groupSends[requestID] ?: return
-        val gen = generation
-        markGroupMessage(id, requestID, MessageDeliveryState.sending)
-        updateConversation(id) { it.copy(sendError = null) }
-        scope.launch {
-            try {
-                val files = uploadFiles(record, { generation == gen && groupSends[requestID] === record }) {
-                    api.uploadGroupFile(id, it)
-                }
-                api.sendGroupMessage(id, record.content, requestID, record.replyTo, files)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                // A snapshot may already show the message, or the group may be gone.
-                if (generation != gen || groupOutgoing[id].orEmpty().none { it.requestId == requestID }) return@launch
-                discardRejectedFiles(record, e)
-                markGroupMessage(id, requestID, MessageDeliveryState.failed)
-                updateConversation(id) { it.copy(sendError = "Message was not confirmed: ${friendlyError(e)}") }
-            }
-        }
-    }
-
-    /** The server reports the stopped turn in the transcript, so success needs no local change. */
-    fun stopGroupChat() {
-        val id = groupConversation?.groupID ?: return
-        optimisticMutation(
-            key = "group-stop:$id",
-            update = { showNotice("Stopping…") },
-            rollback = {},
-            onBusy = {},
-            work = { api ->
-                api.stopGroupChat(id)
-                null
-            },
-        )
-    }
-
-    fun loadEarlierGroupMessages() {
-        val conversation = groupConversation ?: return
-        val api = client ?: return
-        val before = conversation.oldestEntryID
-        if (before == null || conversation.loadingOlder || !conversation.hasMore) return
-        val id = conversation.groupID
-        val version = groupVersion
-        updateConversation(id) { it.copy(loadingOlder = true) }
-        scope.launch {
-            try {
-                val page = api.groupHistory(id, before, GROUP_PAGE_SIZE)
-                if (groupVersion == version) updateConversation(id) { current ->
-                    current.adding(page).let { it.copy(messages = reconcileDeletedFiles("group/$id", it.messages)) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (groupVersion != version) return@launch
-                updateConversation(id) { it.copy(loadingOlder = false) }
-                errorText = friendlyError(e)
-            }
-        }
-    }
-
-    fun groupAttachmentImageBytes(message: Message, index: Int): ByteArray? {
-        val entryID = message.entryId
-        if (!entryID.isNullOrEmpty()) {
-            val file = message.attachments?.getOrNull(index) ?: return null
-            if (file.deleted || file.id.isEmpty()) return null
-            val id = groupConversation?.groupID ?: return null
-            return attachmentBytes["$generation/group/$id/${file.id}"]
-        }
-        val file = groupSends[message.requestId]?.attachments?.getOrNull(index)
-        return file?.takeIf { it.isImage }?.data
-    }
-
-    suspend fun loadGroupAttachmentImage(entryID: String, index: Int) {
-        val api = client ?: return
-        val conversation = groupConversation ?: return
-        val id = conversation.groupID
-        val file = conversation.messages.firstOrNull { it.entryId == entryID }?.attachments?.getOrNull(index) ?: return
-        if (file.deleted || file.id.isEmpty()) return
-        val gen = generation
-        val key = "$gen/group/$id/${file.id}"
-        if (attachmentBytes.containsKey(key)) return
-        try {
-            val bytes = api.groupFile(id, file.id)
-            val latest = groupConversation?.takeIf { it.groupID == id }?.messages
-                ?.firstOrNull { it.entryId == entryID }?.attachments?.getOrNull(index)
-            if (bytes.isNotEmpty() && generation == gen && latest?.let { it.id == file.id && !it.deleted } == true) {
-                attachmentBytes = attachmentBytes + (key to bytes)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-        }
-    }
-
-    fun openNewGroup(memberIDs: List<String>) {
-        errorText = ""
-        groupDraft = GroupDraft(memberIDs = memberIDs)
-    }
-
-    /** Opens the form at once, then moves it to the server's version unless the owner already edited it. */
-    fun openGroupEditor(id: String) {
-        val group = groupChats.firstOrNull { it.id == id } ?: groupConversation?.group?.takeIf { it.id == id } ?: return
-        val draft = GroupDraft(groupID = id, name = group.name, memberIDs = group.memberIds)
-        errorText = ""
-        groupDraft = draft
-        val api = client ?: return
-        val gen = generation
-        scope.launch {
-            try {
-                val latest = api.groupChat(id)
-                if (generation != gen || "group:$id" in pendingMutations) return@launch
-                writeGroup(latest)
-                if (groupDraft == draft) groupDraft = draft.copy(name = latest.name, memberIDs = latest.memberIds)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-            }
-        }
-    }
-
-    fun toggleGroupMember(botID: String, on: Boolean) {
-        val draft = groupDraft ?: return
-        val full = draft.memberIDs.size >= MAX_GROUP_MEMBERS
-        if (on && (full || botID in draft.memberIDs)) return
-        groupDraft = draft.copy(memberIDs = if (on) draft.memberIDs + botID else draft.memberIDs - botID)
-    }
-
-    fun saveGroup() {
-        val draft = groupDraft ?: return
-        val name = draft.name.trim()
-        if (!isValidGroup(name, draft.memberIDs)) return
-        val isNew = draft.groupID.isEmpty()
-        val id = if (isNew) "pending:${newRequestID()}" else draft.groupID
-        val previous = groupChats.firstOrNull { it.id == id }
-        val provisional = GroupChat(id, name, draft.memberIDs, previous?.createdAt.orEmpty(), previous?.updatedAt.orEmpty())
-        val originalRoute = route
-        optimisticMutation(
-            key = "group:$id",
-            update = {
-                writeGroup(provisional, adding = true)
-                groupDraft = null
-            },
-            rollback = {
-                if (previous != null) writeGroup(previous) else groupChats = groupChats.filterNot { it.id == id }
-                if (groupDraft == null && route == originalRoute) groupDraft = draft
-            },
-            work = { api ->
-                val saved = if (isNew) api.createGroupChat(name, draft.memberIDs) else api.updateGroupChat(id, name, draft.memberIDs)
-                return@optimisticMutation {
-                    if (isNew) {
-                        groupChats = upserted(groupChats, id, saved) { it.id }
-                        if (route == originalRoute && groupDraft == null) openGroupChat(saved.id)
-                    } else {
-                        writeGroup(saved)
-                    }
-                }
-            },
-        )
-    }
-
-    fun deleteGroup(id: String) {
-        val index = groupChats.indexOfFirst { it.id == id }
-        if (index < 0 || id.startsWith("pending:")) return
-        val removed = groupChats[index]
-        val draft = groupDraft
-        val wasOpen = route == Route.GroupChat(id)
-        var routeAfterDeletion = route
-        optimisticMutation(
-            key = "group:$id",
-            update = {
-                groupChats = groupChats.filterNot { it.id == id }
-                groupDraft = null
-                if (wasOpen) leaveGroupChat()
-                routeAfterDeletion = route
-            },
-            rollback = {
-                val list = groupChats.toMutableList()
-                list.add(minOf(index, list.size), removed)
-                groupChats = list
-                if (route == routeAfterDeletion) {
-                    if (wasOpen) openGroupChat(id)
-                    if (groupDraft == null) groupDraft = draft
-                }
-            },
-            work = { api ->
-                api.deleteGroupChat(id)
-                return@optimisticMutation { dropGroup(id) }
-            },
-        )
-    }
-
     // MARK: Agent profile
 
     fun createAgent() {
@@ -2298,6 +1779,8 @@ class AppModel(
         val draft = AgentDraft(
             isNew = false,
             agentID = agent.id,
+            profileRevision = agent.profileRevision,
+            memory = agent.memory,
             name = agent.name,
             description = agent.description ?: "",
             instructions = agent.instructions ?: "",
@@ -2336,22 +1819,9 @@ class AppModel(
     }
 
     private fun loadEditorLists() {
-        val revision = mutationRevision
         request { api ->
-            coroutineScope {
-                val serversDeferred = async { api.mcpServers() }
-                val skillsDeferred = async { api.sharedSkills() }
-                val loadedServers = serversDeferred.await()
-                val loadedSkills = skillsDeferred.await()
-                return@coroutineScope {
-                    if (settledSince(revision, SKILL_RECORD)) {
-                        loadEditorLists()
-                    } else {
-                        mcpServers = loadedServers
-                        sharedSkills = withLocalChanges(loadedSkills, sharedSkills, SKILL_RECORD, SharedSkill::id)
-                    }
-                }
-            }
+            val loadedServers = api.mcpServers()
+            return@request { mcpServers = loadedServers }
         }
     }
 
@@ -2482,6 +1952,8 @@ class AppModel(
         }.sorted()
 
         val input = Agent(
+            memory = draft.memory,
+            profileRevision = draft.profileRevision,
             name = name,
             description = draft.description.nilIfEmpty,
             instructions = draft.instructions.nilIfEmpty,
@@ -2509,6 +1981,7 @@ class AppModel(
         val provisional = input.copy(
             id = id,
             lastMessage = old?.lastMessage,
+            status = old?.status,
             skills = old?.skills ?: input.skills,
             sharedSkills = old?.sharedSkills ?: input.sharedSkills,
             // The server derives these and ignores what clients send.
@@ -2544,13 +2017,14 @@ class AppModel(
                     api.createAgent(input)
                 } else {
                     val patch = mapOf<String, JsonElement>(
+                        "expectedProfileRevision" to JsonPrimitive(draft.profileRevision),
+                        "memory" to JsonPrimitive(draft.memory),
                         "name" to JsonPrimitive(name),
                         "description" to JsonPrimitive(draft.description),
                         "instructions" to JsonPrimitive(draft.instructions),
                         "provider" to JsonPrimitive(draft.provider),
                         "model" to JsonPrimitive(chosenModel),
-                        "avatar" to CrumblePatchJson.encodeToJsonElement(draft.avatar ?: placeholderAvatar(id)),
-                        "enabled" to JsonPrimitive(draft.enabled),
+                        "avatar" to CrumbleJson.encodeToJsonElement(draft.avatar ?: placeholderAvatar(id)),
                         "tools" to JsonArray(tools.map { JsonPrimitive(it) }),
                         "mcpServers" to JsonArray(servers.map { JsonPrimitive(it) }),
                         "inference" to CrumbleJson.encodeToJsonElement(Inference.serializer(), inference),
@@ -2564,7 +2038,7 @@ class AppModel(
                     val idx = agents.indexOfFirst { it.id == id }
                     if (idx >= 0) {
                         val lastMsg = agents[idx].lastMessage
-                        agents = upserted(agents, id, saved.copy(lastMessage = saved.lastMessage ?: lastMsg)) { it.id }
+                        agents = upserted(agents, id, saved.copy(lastMessage = saved.lastMessage ?: lastMsg, status = agents[idx].status ?: saved.status)) { it.id }
                     }
                     if (isNew && route == originalRoute && agentDraft == null) {
                         selectAgent(saved.id)
@@ -2579,7 +2053,7 @@ class AppModel(
         val orig = agents.firstOrNull { it.id == id } ?: return
         if (id.startsWith("pending:")) return
         val temporaryID = "pending:${newRequestID()}"
-        val copy = orig.copy(id = temporaryID, name = "${orig.name} copy", lastMessage = null)
+        val copy = orig.copy(id = temporaryID, name = "${orig.name} copy", lastMessage = null, status = null)
         val originalRoute = route
         val originalDraft = agentDraft
         optimisticMutation(
@@ -2675,10 +2149,8 @@ class AppModel(
 
     private fun leaveRoute() {
         if (route == Route.General) closeSettings()
-        closeGroupChat()
         clearSecretDrafts()
         memoryDraft = null
-        taskDraft = null
         skillDraft = null
     }
 
@@ -2696,8 +2168,8 @@ class AppModel(
             }
             Route.Activity -> loadActivity()
             Route.Avatars -> loadAgentsForPanel()
-            Route.Settings, Route.General, Route.Account, Route.NewChat, Route.NewGroup -> Unit
-            is Route.AgentChat, is Route.GroupChat -> Unit
+            Route.Settings, Route.General, Route.Account, Route.NewChat -> Unit
+            is Route.AgentChat -> Unit
         }
     }
 
@@ -2813,30 +2285,27 @@ class AppModel(
     }
 
     private fun loadMemories() {
-        memoryLoadVersion += 1
-        val version = memoryLoadVersion
-        val mutationVersion = mutationRevision
+        val version = ++memoryLoadVersion
+        val revision = mutationRevision
         request { api ->
-            coroutineScope {
-                val bots = api.agents()
-                val sharedDeferred = async { attempt { api.memories(null) } }
-                val personal = bots.map { bot -> async { bot.id to attempt { api.memories(bot.id) } } }.awaitAll()
-                val sharedItems = sharedDeferred.await()
-                return@coroutineScope {
-                    if (memoryLoadVersion == version && settledSince(mutationVersion, BOT_RECORD, MEMORY_RECORD)) {
-                        loadMemories()
-                    } else if (memoryLoadVersion == version) {
-                        applyBots(bots)
-                        sharedItems.onSuccess { sharedMemories = withLocalChanges(it, sharedMemories, MEMORY_RECORD, Memory::id) }
-                        agentMemories = personal.mapNotNull { (id, result) ->
-                            val local = agentMemories[id]
-                            val merged = result.getOrNull()?.let { withLocalChanges(it, local.orEmpty(), MEMORY_RECORD, Memory::id) }
-                            (merged ?: local)?.let { id to it }
-                        }.toMap()
-                        memoryErrors = (personal + (SKILLS_SHARED to sharedItems))
-                            .mapNotNull { (id, result) -> result.exceptionOrNull()?.let { id to friendlyError(it) } }
-                            .toMap()
+            val bots = api.agents()
+            val profiles = bots.map { bot -> bot.id to attempt { api.agent(bot.id) } }
+            return@request {
+                if (version == memoryLoadVersion && settledSince(revision, BOT_RECORD, MEMORY_RECORD)) {
+                    loadMemories()
+                } else if (version == memoryLoadVersion) {
+                    val loaded = profiles.toMap()
+                    applyBots(bots.map { loaded[it.id]?.getOrNull() ?: it })
+                    sharedMemories = emptyList()
+                    agentMemories = bots.associate { bot ->
+                        val note = loaded[bot.id]?.getOrNull()?.let {
+                            listOf(Memory(id = bot.id, content = it.memory, agentId = bot.id))
+                        } ?: agentMemories[bot.id].orEmpty()
+                        bot.id to withLocalChanges(note, agentMemories[bot.id].orEmpty(), MEMORY_RECORD, Memory::id)
                     }
+                    memoryErrors = profiles.mapNotNull { (id, result) ->
+                        result.exceptionOrNull()?.let { id to friendlyError(it) }
+                    }.toMap()
                 }
             }
         }
@@ -2897,67 +2366,35 @@ class AppModel(
 
     /** Carries the entry's owner into the form so edits never depend on the active chat. */
     fun openMemoryForm(id: String, agentID: String? = null) {
-        val items = if (agentID != null) agentMemories[agentID].orEmpty() else sharedMemories
-        val existing = items.firstOrNull { it.id == id }
-        memoryDraft = MemoryDraft(memoryID = id, content = existing?.content ?: "", agentID = agentID)
+        val bot = agents.firstOrNull { it.id == agentID } ?: return
+        memoryDraft = MemoryDraft(memoryID = bot.id, content = bot.memory, agentID = bot.id, profileRevision = bot.profileRevision)
     }
 
     fun saveMemory() {
         val form = memoryDraft ?: return
-        val agent = form.agentID
-        val content = form.content.trim()
-        if (content.isEmpty()) {
-            errorText = "Memory content is required."
-            return
-        }
-        val isNew = form.memoryID.isEmpty()
-        val provisionalID = if (isNew) "pending-memory-${newRequestID()}" else form.memoryID
-        val currentList = if (agent == null) sharedMemories else agentMemories[agent].orEmpty()
-        val old = currentList.firstOrNull { it.id == form.memoryID }
-        val provisional = old?.copy(content = content)
-            ?: Memory(id = provisionalID, content = content, agentId = agent, source = MemorySource(kind = "owner"), updatedAt = Instant.now().toString())
-
+        val id = form.agentID ?: return
+        val old = agents.firstOrNull { it.id == id } ?: return
         optimisticMutation(
-            key = "memory:$provisionalID",
+            key = "agent:$id",
+            touches = setOf("$MEMORY_RECORD$id"),
             update = {
                 memoryDraft = null
-                if (agent == null) {
-                    val idx = sharedMemories.indexOfFirst { it.id == provisionalID || it.id == form.memoryID }
-                    sharedMemories = if (idx >= 0) {
-                        sharedMemories.toMutableList().also { it[idx] = provisional }
-                    } else {
-                        sharedMemories + provisional
-                    }
-                } else {
-                    val items = agentMemories[agent].orEmpty().toMutableList()
-                    val idx = items.indexOfFirst { it.id == provisionalID || it.id == form.memoryID }
-                    if (idx >= 0) items[idx] = provisional else items.add(provisional)
-                    agentMemories = agentMemories + (agent to items)
-                }
+                agents = agents.map { if (it.id == id) it.copy(memory = form.content) else it }
+                setMemories(id, listOf(Memory(id = id, content = form.content, agentId = id)))
             },
             rollback = {
-                setMemories(agent, recordRestored(memoriesOf(agent), currentList, provisionalID) { it.id })
-                if (route == Route.Memory && memoryDraft == null) {
-                    memoryDraft = form
-                }
+                agents = agents.map { if (it.id == id) it.copy(memory = old.memory) else it }
+                setMemories(id, listOf(Memory(id = id, content = old.memory, agentId = id)))
+                if (memoryDraft == null) memoryDraft = form
             },
             work = { api ->
-                val saved = if (isNew) {
-                    api.addMemory(agent, content = content)
-                } else {
-                    api.updateMemory(agent, memoryID = form.memoryID, content = content)
-                }
+                val saved = api.updateAgent(id, mapOf(
+                    "memory" to JsonPrimitive(form.content),
+                    "expectedProfileRevision" to JsonPrimitive(form.profileRevision),
+                ))
                 return@optimisticMutation {
-                    if (agent == null) {
-                        if (sharedMemories.any { it.id == provisionalID }) {
-                            sharedMemories = upserted(sharedMemories, provisionalID, saved) { it.id }
-                        }
-                    } else {
-                        val items = agentMemories[agent].orEmpty()
-                        if (items.any { it.id == provisionalID }) {
-                            agentMemories = agentMemories + (agent to upserted(items, provisionalID, saved) { it.id })
-                        }
-                    }
+                    agents = agents.map { if (it.id == id) it.copy(memory = saved.memory, profileRevision = saved.profileRevision) else it }
+                    setMemories(id, listOf(Memory(id = id, content = saved.memory, agentId = id)))
                 }
             },
         )
@@ -2967,211 +2404,6 @@ class AppModel(
 
     private fun setMemories(owner: String?, items: List<Memory>) {
         if (owner == null) sharedMemories = items else agentMemories = agentMemories + (owner to items)
-    }
-
-    fun deleteMemory(id: String, agentID: String? = null) {
-        val currentList = if (agentID == null) sharedMemories else agentMemories[agentID].orEmpty()
-        val oldIndex = currentList.indexOfFirst { it.id == id }
-        val old = if (oldIndex >= 0) currentList[oldIndex] else null
-        optimisticMutation(
-            key = "memory:$id",
-            update = {
-                if (agentID == null) {
-                    sharedMemories = sharedMemories.filterNot { it.id == id }
-                } else {
-                    val updated = agentMemories[agentID].orEmpty().filterNot { it.id == id }
-                    agentMemories = agentMemories + (agentID to updated)
-                }
-            },
-            rollback = {
-                if (old == null) return@optimisticMutation
-                if (agentID == null) {
-                    val list = sharedMemories.toMutableList()
-                    list.add(minOf(if (oldIndex >= 0) oldIndex else list.size, list.size), old)
-                    sharedMemories = list
-                } else {
-                    val list = agentMemories[agentID].orEmpty().toMutableList()
-                    list.add(minOf(if (oldIndex >= 0) oldIndex else list.size, list.size), old)
-                    agentMemories = agentMemories + (agentID to list)
-                }
-            },
-            work = { api ->
-                api.deleteMemory(agentID, memoryID = id)
-                null
-            },
-        )
-    }
-
-    fun openTaskForm(id: String, agentID: String? = null) {
-        if (agents.isEmpty()) {
-            errorText = "Create an agent before adding a task."
-            return
-        }
-        val fallback = if (agents.any { it.id == selectedAgentID }) selectedAgentID else agents[0].id
-        var form = TaskDraft(scheduleID = id, agentID = agentID ?: fallback)
-        val schedule = schedules.firstOrNull { it.id == id }
-        if (schedule != null) {
-            form = form.copy(
-                agentID = schedule.agentId,
-                name = schedule.name,
-                prompt = schedule.prompt,
-                kind = schedule.kind,
-                command = schedule.command.orEmpty(),
-                timeoutSeconds = schedule.timeoutSeconds.toString(),
-                notify = schedule.notify,
-                onEvent = schedule.eventSourceId != null,
-                eventSourceID = schedule.eventSourceId.orEmpty(),
-                repeats = !schedule.cron.isNullOrEmpty(),
-                customCron = !schedule.cron.isNullOrEmpty() && recurrenceOf(schedule.cron) == null,
-                cron = if (!schedule.cron.isNullOrEmpty()) schedule.cron else form.cron,
-                timezone = schedule.timezone ?: ZoneId.systemDefault().id,
-                enabled = schedule.enabled,
-            )
-            if (schedule.runAt != null) {
-                val date = taskRunDate(schedule.runAt)
-                if (date == null) {
-                    errorText = "This task has an invalid run time."
-                    return
-                }
-                form = form.copy(runDate = date)
-            }
-        }
-        taskDraft = form
-    }
-
-    private var schedulePreviewState by mutableStateOf<Pair<APIClient, Pair<List<String>, SchedulePreview>>?>(null)
-
-    private fun scheduleKey(draft: TaskDraft) = listOf(
-        draft.id.toString(), draft.agentID, draft.onEvent.toString(), draft.eventSourceID,
-        draft.repeats.toString(), draft.cron.trim(), draft.runDate.toString(), draft.timezone.trim(),
-    )
-
-    val taskPreview: SchedulePreview?
-        get() = taskDraft?.let { draft -> schedulePreviewState?.takeIf { it.first === client && it.second.first == scheduleKey(draft) }?.second?.second }
-
-    internal fun acceptSchedulePreview(api: APIClient, draft: TaskDraft, preview: SchedulePreview) {
-        val key = scheduleKey(draft)
-        if (client === api && taskDraft?.let(::scheduleKey) == key) schedulePreviewState = api to (key to preview)
-    }
-
-    suspend fun refreshTaskPreview(api: APIClient, draft: TaskDraft) {
-        val preview = api.previewSchedule(
-            cron = draft.cron.trim().takeIf { !draft.onEvent && draft.repeats },
-            runAt = draft.runDate.toIso8601SecondString().takeIf { !draft.onEvent && !draft.repeats },
-            eventSourceID = draft.eventSourceID.takeIf { draft.onEvent },
-            timezone = draft.timezone.trim(),
-        )
-        currentCoroutineContext().ensureActive()
-        acceptSchedulePreview(api, draft, preview)
-    }
-
-    fun saveTask() {
-        val form = taskDraft ?: return
-        val name = form.name.trim()
-        val prompt = form.prompt.trim()
-        val timezone = form.timezone.trim()
-        val isScript = form.kind == "script"
-        val cron = if (!form.onEvent && form.repeats) form.cron.trim() else ""
-        val runAt = if (!form.onEvent && !form.repeats) form.runDate.toIso8601SecondString() else ""
-        val sourceID = if (form.onEvent) form.eventSourceID else ""
-        if (form.agentID.isEmpty()) {
-            errorText = "Choose which bot runs this task."
-            return
-        }
-        val validationError = validateTask(
-            name = name,
-            prompt = prompt,
-            kind = form.kind,
-            command = form.command,
-            timeoutSeconds = form.timeoutSeconds,
-        )
-        if (validationError != null) {
-            errorText = validationError
-            return
-        }
-        val preview = taskPreview ?: return
-        if (preview.isProblem) {
-            errorText = preview.text
-            return
-        }
-        val timeoutSeconds = if (isScript) form.timeoutSeconds.trim().toLong() else 600L
-        val payload = LinkedHashMap<String, JsonElement>().apply {
-            put("agentId", JsonPrimitive(form.agentID))
-            put("name", JsonPrimitive(name))
-            put("kind", JsonPrimitive(form.kind))
-            put("prompt", JsonPrimitive(if (isScript) "" else prompt))
-            put("command", if (isScript) JsonPrimitive(form.command) else JsonNull)
-            put("timeoutSeconds", JsonPrimitive(timeoutSeconds))
-            put("notify", JsonPrimitive(form.notify))
-            put("timezone", JsonPrimitive(timezone))
-            put("enabled", JsonPrimitive(form.enabled))
-        }
-        val isNew = form.scheduleID.isEmpty()
-        val provisionalID = if (isNew) "pending-schedule-${newRequestID()}" else form.scheduleID
-        val old = schedules.firstOrNull { it.id == form.scheduleID }
-        val provisional = Schedule(
-            id = provisionalID,
-            agentId = form.agentID,
-            name = name,
-            cron = cron.ifEmpty { null },
-            prompt = if (isScript) "" else prompt,
-            timezone = timezone,
-            runAt = runAt.ifEmpty { null },
-            enabled = form.enabled,
-            createdByAgentId = old?.createdByAgentId,
-            kind = form.kind,
-            command = if (isScript) form.command else null,
-            timeoutSeconds = timeoutSeconds,
-            notify = form.notify,
-            eventSourceId = sourceID.ifEmpty { null },
-            nextRunLabel = "Saving…",
-            description = "Saving…",
-            timing = "Saving…",
-            // Without a next run a one-off reads as finished and leaves the list before it is saved.
-            nextRunAt = runAt.ifEmpty { old?.nextRunAt.takeIf { cron.isNotEmpty() } },
-        )
-        val original = schedules
-
-        optimisticMutation(
-            key = "schedule:$provisionalID",
-            update = {
-                taskDraft = null
-                val idx = schedules.indexOfFirst { it.id == provisionalID || it.id == form.scheduleID }
-                schedules = if (idx >= 0) {
-                    schedules.toMutableList().also { it[idx] = provisional }
-                } else {
-                    schedules + provisional
-                }
-            },
-            rollback = {
-                schedules = recordRestored(schedules, original, provisionalID) { it.id }
-                if (route == Route.Tasks && taskDraft == null) {
-                    taskDraft = form
-                }
-            },
-            work = { api ->
-                val trigger = mapOf("cron" to cron, "runAt" to runAt, "eventSourceId" to sourceID)
-                val saved = if (isNew) {
-                    trigger.filterValues { it.isNotEmpty() }.forEach { (key, value) -> payload[key] = JsonPrimitive(value) }
-                    api.createSchedule(payload)
-                } else {
-                    trigger.forEach { (key, value) -> payload[key] = if (value.isEmpty()) JsonNull else JsonPrimitive(value) }
-                    api.updateSchedule(form.scheduleID, patch = payload)
-                }
-                return@optimisticMutation {
-                    if (schedules.any { it.id == provisionalID }) {
-                        schedules = upserted(schedules, provisionalID, saved) { it.id }
-                    }
-                }
-            },
-        )
-    }
-
-    /** Picks the bot for the open form; a bot without coding jobs can't keep a script. */
-    fun pickTaskBot(agentID: String) {
-        val form = taskDraft ?: return
-        val canScript = canRunScripts(capabilities, agents.firstOrNull { it.id == agentID })
-        taskDraft = form.copy(agentID = agentID, kind = if (canScript) form.kind else "prompt")
     }
 
     fun toggleSchedule(id: String) {
@@ -3185,7 +2417,7 @@ class AppModel(
             update = { replace(old.copy(enabled = enabled, timing = if (enabled) old.description else "Paused · ${old.description}", nextRunLabel = if (enabled) "Saving…" else "—")) },
             rollback = { replace(old) },
             work = { api ->
-                val saved = api.updateSchedule(id, patch = mapOf("enabled" to JsonPrimitive(enabled)))
+                val saved = api.updateSchedule(id, enabled = enabled)
                 return@optimisticMutation { replace(saved) }
             },
         )
@@ -3358,121 +2590,8 @@ class AppModel(
     fun usableServers(forAgentID: String): List<MCPServer> =
         mcpServers.filter { it.agentId == null || it.agentId == forAgentID }
 
-    fun openSkillForm(id: String, agentID: String? = null) {
-        var form = SkillDraft(skillID = id, agentID = agentID)
-        if (agentID == null) {
-            val skill = sharedSkills.firstOrNull { it.id == id }
-            if (skill != null) form = form.copy(name = skill.name, instructions = skill.instructions, usedBy = botsUsing(agents, id))
-        } else {
-            val skill = agentSkills[agentID].orEmpty().firstOrNull { it.id == id }
-            if (skill != null) form = form.copy(name = skill.name, instructions = skill.instructions)
-        }
-        skillDraft = form
-    }
-
-    /** Keeps the bot's inline skills current: saving the bot replaces its skills with that list. */
     private fun setAgentSkills(agentID: String, skills: List<SkillPackage>) {
         agentSkills = agentSkills + (agentID to skills)
-        agents = agents.map { agent -> if (agent.id == agentID) agent.copy(skills = skills.map { it.asInline() }) else agent }
-    }
-
-    private fun setSharedSkillsOf(agentID: String, change: (List<String>) -> List<String>) {
-        agents = agents.map { agent ->
-            if (agent.id == agentID) agent.copy(sharedSkills = change(agent.sharedSkills.orEmpty())) else agent
-        }
-    }
-
-    fun saveSkill() {
-        val form = skillDraft ?: return
-        val name = form.name.trim()
-        val instructions = form.instructions.trim()
-        if (name.isEmpty() || instructions.isEmpty()) {
-            errorText = "Each skill needs a name and instructions."
-            return
-        }
-        val isNew = form.skillID.isEmpty()
-        if (form.agentID != null) {
-            saveAgentSkill(form, name, instructions, isNew)
-            return
-        }
-        val provisionalID = if (isNew) "pending-skill-${newRequestID()}" else form.skillID
-        val oldSkills = sharedSkills
-        val old = oldSkills.firstOrNull { it.id == form.skillID }
-        val provisional = old?.copy(name = name, instructions = instructions) ?: SharedSkill(id = provisionalID, name = name, instructions = instructions, source = "shared")
-        val using = botsUsing(agents, form.skillID)
-        val added = form.usedBy - using
-        val dropped = using - form.usedBy
-        fun assign(id: String) {
-            for (bot in added) setSharedSkillsOf(bot) { (it + id).distinct().sorted() }
-            for (bot in dropped) setSharedSkillsOf(bot) { it - id }
-        }
-        fun unassign(id: String, bots: Set<String>) {
-            for (bot in bots) setSharedSkillsOf(bot) { if (bot in added) it - id else (it + id).distinct().sorted() }
-        }
-
-        optimisticMutation(
-            key = "skill:$provisionalID",
-            touches = (added + dropped).map { "$BOT_RECORD$it" }.toSet(),
-            update = {
-                skillDraft = null
-                sharedSkills = upserted(sharedSkills, provisionalID, provisional) { it.id }
-                assign(provisionalID)
-            },
-            rollback = {
-                sharedSkills = recordRestored(sharedSkills, oldSkills, provisionalID) { it.id }
-                unassign(provisionalID, added + dropped)
-                if (route == Route.Skills && skillDraft == null) {
-                    skillDraft = form
-                }
-            },
-            work = { api ->
-                val saved = if (isNew) {
-                    api.createSharedSkill(name = name, instructions = instructions)
-                } else {
-                    api.updateSharedSkill(form.skillID, name = name, instructions = instructions)
-                }
-                val failed = coroutineScope {
-                    (added + dropped).map { bot ->
-                        async { bot to attempt { api.assignSkill(saved.id, bot, bot in added) } }
-                    }.awaitAll().filter { (_, result) -> result.isFailure }
-                }
-                return@optimisticMutation {
-                    sharedSkills = upserted(sharedSkills, provisionalID, provisional.copy(id = saved.id, name = saved.name, instructions = saved.instructions)) { it.id }
-                    if (isNew) {
-                        for (bot in added) setSharedSkillsOf(bot) { ids -> ids.map { if (it == provisionalID) saved.id else it } }
-                    }
-                    // The skill saved, so a failed assignment rolls back alone and retrying won't duplicate it.
-                    unassign(saved.id, failed.map { it.first }.toSet())
-                    failed.firstOrNull()?.second?.exceptionOrNull()?.let { errorText = friendlyError(it) }
-                }
-            },
-        )
-    }
-
-    private fun saveAgentSkill(form: SkillDraft, name: String, instructions: String, isNew: Boolean) {
-        val agentID = form.agentID ?: return
-        if (agents.none { it.id == agentID }) return
-        val provisionalID = if (isNew) "pending-skill-${newRequestID()}" else form.skillID
-        val original = agentSkills[agentID].orEmpty()
-        val provisional = provisionalSkill(provisionalID, agentID, name, instructions, original.firstOrNull { it.id == form.skillID })
-        optimisticMutation(
-            key = "agent-skill:$provisionalID",
-            touches = setOf("$BOT_RECORD$agentID"),
-            update = {
-                skillDraft = null
-                setAgentSkills(agentID, upserted(agentSkills[agentID].orEmpty(), provisionalID, provisional) { it.id })
-            },
-            rollback = {
-                setAgentSkills(agentID, recordRestored(agentSkills[agentID].orEmpty(), original, provisionalID) { it.id })
-                if (route == Route.Skills && skillDraft == null) skillDraft = form
-            },
-            work = { api ->
-                val saved = if (isNew) api.createBotSkill(agentID, name, instructions) else api.updateBotSkill(agentID, form.skillID, name, instructions)
-                return@optimisticMutation {
-                    setAgentSkills(agentID, upserted(agentSkills[agentID].orEmpty(), provisionalID, saved) { it.id })
-                }
-            },
-        )
     }
 
     fun deleteAgentSkill(agentID: String, skillID: String) {
@@ -3504,287 +2623,6 @@ class AppModel(
                 return@optimisticMutation {
                     setAgentSkills(agentID, upserted(agentSkills[agentID].orEmpty(), skillID, saved) { it.id })
                 }
-            },
-        )
-    }
-
-    fun deleteSharedSkill(id: String) {
-        val index = sharedSkills.indexOfFirst { it.id == id }
-        if (index < 0) return
-        val old = sharedSkills[index]
-        val affectedAgents = agents.mapNotNull { agent ->
-            if (agent.sharedSkills?.contains(id) == true) agent.id to agent.sharedSkills else null
-        }
-        optimisticMutation(
-            key = "skill:$id",
-            touches = affectedAgents.map { "$BOT_RECORD${it.first}" }.toSet(),
-            update = {
-                sharedSkills = sharedSkills.filterNot { it.id == id }
-                agents = agents.map { agent ->
-                    if (agent.sharedSkills?.contains(id) == true) {
-                        agent.copy(sharedSkills = agent.sharedSkills.filterNot { it == id })
-                    } else {
-                        agent
-                    }
-                }
-            },
-            rollback = {
-                val list = sharedSkills.toMutableList()
-                list.add(minOf(index, list.size), old)
-                sharedSkills = list
-                val restoredMap = affectedAgents.toMap()
-                agents = agents.map { agent ->
-                    val orig = restoredMap[agent.id]
-                    if (orig != null) agent.copy(sharedSkills = orig) else agent
-                }
-            },
-            work = { api ->
-                api.deleteSharedSkill(id)
-                null
-            },
-        )
-    }
-
-    fun setSharedSkillEnabled(agentID: String, skillID: String, enabled: Boolean) {
-        if (agents.none { it.id == agentID } || sharedSkills.none { it.id == skillID && !it.isDefault }) return
-        val current = agents.first { it.id == agentID }.sharedSkills.orEmpty()
-        val next = if (enabled) (current + skillID).distinct() else current.filterNot { it == skillID }
-        if (next == current) return
-        optimisticMutation(
-            key = "agent-shared-skills:$agentID",
-            touches = setOf("$BOT_RECORD$agentID"),
-            update = { agents = agents.map { if (it.id == agentID) it.copy(sharedSkills = next) else it } },
-            rollback = { agents = agents.map { if (it.id == agentID) it.copy(sharedSkills = current) else it } },
-            work = { api ->
-                val patch = mapOf<String, JsonElement>("sharedSkills" to JsonArray(next.map { JsonPrimitive(it) }))
-                val saved = api.updateAgent(agentID, patch)
-                return@optimisticMutation {
-                    agents = agents.map { agent -> if (agent.id == agentID) agent.copy(sharedSkills = saved.sharedSkills) else agent }
-                }
-            },
-        )
-    }
-
-    /** An editable shared copy of an installed skill, documents included. */
-    fun copySkill(id: String) {
-        val skill = sharedSkills.firstOrNull { it.id == id } ?: return
-        val provisionalID = "pending-skill-${newRequestID()}"
-        val provisional = skill.copy(id = provisionalID, name = "${skill.name} copy".take(100), origin = null, update = null)
-        optimisticMutation(
-            key = "skill:$provisionalID",
-            update = { sharedSkills = sharedSkills + provisional },
-            rollback = { sharedSkills = sharedSkills.filterNot { it.id == provisionalID } },
-            work = { api ->
-                val saved = api.copySharedSkill(api.skillPackage(id))
-                return@optimisticMutation { sharedSkills = upserted(sharedSkills, provisionalID, saved) { it.id } }
-            },
-        )
-    }
-
-    fun toggleSkillSelection(ids: List<String>, selected: Boolean) {
-        selectedSkills = if (selected) selectedSkills + ids else selectedSkills - ids.toSet()
-    }
-
-    /** Deletes apply at once, and shared assignments too. Copies and updates show once the server has them. */
-    fun runBulkAction(action: BulkAction, targets: Set<String> = emptySet()) {
-        val picked = selectionCatalog(sharedSkills, agents, agentSkills).filter { it.id in selectedSkills }
-        if (picked.isEmpty()) return
-        val bots = agents.filter { it.id in targets }
-        val ids = picked.map { it.id }.toSet()
-        val shared = picked.filter { it.botID == null }.map { it.id }.toSet()
-        val originalShared = sharedSkills
-        val originalPersonal = agentSkills
-        val originalAgents = agents
-        bulkReport = emptyList()
-
-        fun undo(agentID: String, skills: Set<String>) {
-            val before = originalAgents.firstOrNull { it.id == agentID }?.sharedSkills.orEmpty()
-            setSharedSkillsOf(agentID) { current ->
-                (current - skills + before.filter { it in skills }).distinct().sorted()
-            }
-        }
-
-        fun restoreDeleted(failed: Set<String>) {
-            sharedSkills = restoring(sharedSkills, originalShared, failed) { it.id }
-            for ((agentID, skills) in originalPersonal) {
-                setAgentSkills(agentID, restoring(agentSkills[agentID].orEmpty(), skills, failed) { it.id })
-            }
-            for (agent in originalAgents) undo(agent.id, failed intersect shared)
-        }
-
-        optimisticMutation(
-            key = "skills:bulk",
-            touches = shared.map { "$SKILL_RECORD$it" }.toSet() + (ids - shared).map { "$BOT_SKILL_RECORD$it" } +
-                (if (action == BulkAction.delete) agents else bots).map { "$BOT_RECORD${it.id}" },
-            update = {
-                when (action) {
-                    BulkAction.delete -> {
-                        sharedSkills = sharedSkills.filterNot { it.id in ids }
-                        for ((agentID, skills) in agentSkills) setAgentSkills(agentID, skills.filterNot { it.id in ids })
-                        for (agent in agents) setSharedSkillsOf(agent.id) { it - shared }
-                    }
-                    BulkAction.assign -> for (bot in bots) setSharedSkillsOf(bot.id) { (it + shared).distinct().sorted() }
-                    BulkAction.remove -> for (bot in bots) setSharedSkillsOf(bot.id) { it - shared }
-                    BulkAction.update -> Unit
-                }
-            },
-            rollback = {
-                when (action) {
-                    BulkAction.delete -> restoreDeleted(ids)
-                    BulkAction.assign, BulkAction.remove -> for (bot in bots) undo(bot.id, shared)
-                    BulkAction.update -> Unit
-                }
-            },
-            work = { api ->
-                val result = applyBulkAction(api, action, picked, bots)
-                return@optimisticMutation {
-                    if (action == BulkAction.delete) restoreDeleted(result.failed)
-                    for ((skill, bot) in result.failedAssignments) if (skill in shared) undo(bot, setOf(skill))
-                    selectedSkills = result.failed
-                    bulkReport = result.messages
-                    loadSkills()
-                }
-            },
-        )
-    }
-
-    fun checkSkillUpdates() {
-        if (checkingSkillUpdates) return
-        confirmed(
-            start = {
-                checkingSkillUpdates = true
-                skillCheckFailures = emptyList()
-            },
-            work = { api -> api.checkSkillUpdates() },
-            finish = { result ->
-                checkingSkillUpdates = false
-                result
-                    .onSuccess { skillCheckFailures = updateCheckFailures(it) }
-                    .onFailure { skillCheckFailures = listOf(friendlyError(it)) }
-                loadSkills()
-            },
-        )
-    }
-
-    fun openSkillInstall() {
-        skillBrowseVersion += 1
-        skillInstall = SkillInstallForm()
-    }
-
-    fun closeSkillInstall() {
-        skillBrowseVersion += 1
-        skillInstall = null
-    }
-
-    fun changeSkillLocation(location: String) {
-        val form = skillInstall ?: return
-        skillBrowseVersion += 1
-        skillInstall = form.copy(location = location, listing = null, picked = emptySet(), browsing = false, error = "")
-    }
-
-    /** A late answer for an older location never replaces what the owner typed since. */
-    fun findSkills() {
-        val form = skillInstall ?: return
-        val location = form.location.trim()
-        if (location.isEmpty()) return
-        skillBrowseVersion += 1
-        val version = skillBrowseVersion
-        confirmed(
-            start = { skillInstall = form.copy(browsing = true, error = "") },
-            work = { api -> api.browseSkills(location) },
-            finish = { result ->
-                val current = skillInstall
-                if (current != null && skillBrowseVersion == version) {
-                    skillInstall = result.fold(
-                        onSuccess = { current.copy(listing = it, picked = newSkillPaths(it), browsing = false) },
-                        onFailure = { current.copy(listing = null, browsing = false, error = friendlyError(it)) },
-                    )
-                }
-            },
-        )
-    }
-
-    fun toggleSkillCandidate(path: String, selected: Boolean) {
-        val form = skillInstall ?: return
-        skillInstall = form.copy(picked = if (selected) form.picked + path else form.picked - path)
-    }
-
-    fun toggleInstallBot(id: String, selected: Boolean) {
-        val form = skillInstall ?: return
-        skillInstall = form.copy(botIDs = if (selected) form.botIDs + id else form.botIDs - id)
-    }
-
-    /** Depends on GitHub, so the sheet stays open and pending until the server confirms. */
-    fun installSkills() {
-        val form = skillInstall ?: return
-        val listing = form.listing ?: return
-        if (form.installing || form.picked.isEmpty()) return
-        confirmed(
-            start = { skillInstall = form.copy(installing = true, error = "") },
-            work = { api -> api.installSkills(listing, form.picked, form.botIDs) },
-            finish = { result ->
-                result
-                    .onSuccess {
-                        skillInstall = null
-                        loadSkills()
-                    }
-                    .onFailure { skillInstall = skillInstall?.copy(installing = false, error = friendlyError(it)) }
-            },
-        )
-    }
-
-    fun openInstalledSkill(id: String) {
-        confirmed(
-            start = { installedSkill = InstalledSkillView(id) },
-            work = { api -> api.skillPackage(id) },
-            finish = { result ->
-                installedSkill = installedSkill?.takeIf { it.skillID == id }?.let { view ->
-                    result.fold({ view.copy(full = it) }, { view.copy(error = friendlyError(it)) })
-                }
-            },
-        )
-    }
-
-    fun openSkillUpdate(id: String) {
-        installedSkill = null
-        confirmed(
-            start = { skillUpdate = SkillUpdateView(id) },
-            work = { api ->
-                coroutineScope {
-                    val current = async { attempt { api.skillPackage(id) } }
-                    val pending = async { attempt { api.pendingSkillUpdate(id) } }
-                    current.await() to pending.await()
-                }
-            },
-            finish = { result ->
-                val current = result.getOrNull()?.first
-                val pending = result.getOrNull()?.second
-                val failure = result.exceptionOrNull() ?: pending?.exceptionOrNull() ?: current?.exceptionOrNull()
-                skillUpdate = skillUpdate?.takeIf { it.skillID == id }?.copy(
-                    current = current?.getOrNull(),
-                    pending = pending?.getOrNull(),
-                    error = failure?.let(::friendlyError).orEmpty(),
-                )
-            },
-        )
-    }
-
-    /** The server applies what it read from GitHub, so the row changes only once it confirms. */
-    fun applySkillUpdate() {
-        val view = skillUpdate ?: return
-        if (view.pending == null || view.applying) return
-        val id = view.skillID
-        confirmed(
-            start = { skillUpdate = view.copy(applying = true, error = "") },
-            work = { api -> api.applySkillUpdate(id) },
-            finish = { result ->
-                result
-                    .onSuccess { saved ->
-                        sharedSkills = upserted(sharedSkills, id, saved.asShared()) { it.id }
-                        skillUpdate = null
-                        loadSkills()
-                    }
-                    .onFailure { failure -> skillUpdate = skillUpdate?.copy(applying = false, error = friendlyError(failure)) }
             },
         )
     }
@@ -3829,40 +2667,21 @@ class AppModel(
         )
     }
 
-    private fun revertSkillRecord(change: LearnedChange): () -> Unit {
-        val id = change.targetId
-        val restored = change.beforeSkill
-        val owner = change.agentId
-        if (owner != null) {
-            val original = agentSkills[owner].orEmpty()
-            setAgentSkills(owner, upserted(original, id, restored) { it.id })
-            return { setAgentSkills(owner, recordRestored(agentSkills[owner].orEmpty(), original, id) { it.id }) }
-        }
-        val original = sharedSkills
-        sharedSkills = upserted(original, id, restored?.asShared()) { it.id }
-        return { sharedSkills = recordRestored(sharedSkills, original, id) { it.id } }
-    }
-
-    /** Applies the state before `change` to its record and returns how to undo that. */
+    /** Applies the previous bot skill package and returns how to restore the current record. */
     private fun revertRecord(change: LearnedChange): () -> Unit {
-        if (change.target == "skill") return revertSkillRecord(change)
-        val owner = change.agentId
-        val original = memoriesOf(owner)
-        setMemories(owner, upserted(original, change.targetId, change.beforeMemory) { it.id })
-        return { setMemories(owner, recordRestored(memoriesOf(owner), original, change.targetId) { it.id }) }
+        val owner = change.agentId ?: return {}
+        val id = change.targetId
+        val original = agentSkills[owner].orEmpty()
+        setAgentSkills(owner, upserted(original, id, change.before) { it.id })
+        return { setAgentSkills(owner, recordRestored(agentSkills[owner].orEmpty(), original, id) { it.id }) }
     }
 
     fun revertChange(change: LearnedChange) {
+        if (change.target != "skill" || change.agentId == null) return
         var undo: () -> Unit = {}
         optimisticMutation(
             key = "change:${change.id}",
-            touches = setOf(
-                when {
-                    change.target != "skill" -> "$MEMORY_RECORD${change.targetId}"
-                    change.agentId != null -> "$BOT_SKILL_RECORD${change.targetId}"
-                    else -> "$SKILL_RECORD${change.targetId}"
-                },
-            ),
+            touches = setOf("$BOT_SKILL_RECORD${change.targetId}"),
             update = { undo = revertRecord(change) },
             rollback = { undo() },
             work = { api ->
@@ -3881,7 +2700,7 @@ class AppModel(
         val page = avatarPage
         if (page.saving) return
         val bot = agents.firstOrNull { it.id == id }
-        avatarPage = page.copy(botID = id, value = bot?.let { it.avatar ?: placeholderAvatar(it.id) } ?: page.value, saved = false)
+        avatarPage = page.copy(botID = id, profileRevision = bot?.profileRevision, value = bot?.let { it.avatar ?: placeholderAvatar(it.id) } ?: page.value, saved = false)
     }
 
     fun changeAvatar(value: BotAvatarDefinition) {
@@ -3909,10 +2728,13 @@ class AppModel(
                 avatarPage = avatarPage.copy(saving = false)
             },
             work = { api ->
-                val saved = api.updateAgent(id, mapOf("avatar" to CrumblePatchJson.encodeToJsonElement(page.value)))
+                val saved = api.updateAgent(id, mapOf(
+                    "avatar" to CrumbleJson.encodeToJsonElement(page.value),
+                    "expectedProfileRevision" to JsonPrimitive(page.profileRevision),
+                ))
                 return@optimisticMutation {
-                    setAvatar(saved.avatar)
-                    avatarPage = avatarPage.copy(saving = false, saved = true)
+                    agents = agents.map { if (it.id == id) it.copy(avatar = saved.avatar, profileRevision = saved.profileRevision) else it }
+                    avatarPage = avatarPage.copy(saving = false, saved = true, profileRevision = saved.profileRevision)
                 }
             },
         )
@@ -3966,9 +2788,7 @@ class AppModel(
         showingPalette = false
         when (action) {
             is PaletteAction.OpenBot -> navigate(Route.AgentChat(action.id))
-            is PaletteAction.OpenGroup -> navigate(Route.GroupChat(action.id))
             PaletteAction.NewBot -> createAgent()
-            PaletteAction.NewGroup -> navigate(Route.NewGroup)
             is PaletteAction.OpenPage -> navigate(action.route)
             is PaletteAction.SetTheme -> chooseTheme(action.theme)
         }
@@ -4082,7 +2902,6 @@ class AppModel(
         activeRecords.clear()
         settledRecords.clear()
         resetPendingMessages()
-        resetGroupChats()
         resetSecrets()
         recentChats.clear()
         attachmentBytes = emptyMap()
@@ -4099,13 +2918,6 @@ class AppModel(
         sharedSkills = emptyList()
         agentSkills = emptyMap()
         agentSkillErrors = emptyMap()
-        selectedSkills = emptySet()
-        bulkReport = emptyList()
-        checkingSkillUpdates = false
-        skillCheckFailures = emptyList()
-        skillInstall = null
-        installedSkill = null
-        skillUpdate = null
         changes = emptyList()
         showingChanges = false
         changesLoading = false
@@ -4138,7 +2950,6 @@ class AppModel(
         models = emptyList()
         agentDraft = null
         memoryDraft = null
-        taskDraft = null
         skillDraft = null
         snapshot = null
         messages = emptyList()

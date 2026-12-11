@@ -1,11 +1,8 @@
 package dev.crumble.android.model
 
 import dev.crumble.android.generated.LearnedChange
-import dev.crumble.android.generated.LearnedChangeAfter
-import dev.crumble.android.generated.LearnedChangeBefore
 import dev.crumble.android.generated.SkillDocument
 import dev.crumble.android.generated.SkillPackage
-import dev.crumble.android.network.domain
 import java.time.Duration
 import java.time.Instant
 import kotlin.math.abs
@@ -13,9 +10,7 @@ import kotlin.math.roundToLong
 
 data class DiffLine(val kind: Char, val text: String)
 
-internal val LearnedChange.beforeSkill: SkillPackage? get() = (before as? LearnedChangeBefore.Variant1)?.value
-internal val LearnedChange.beforeMemory: Memory? get() = (before as? LearnedChangeBefore.Variant2)?.value?.domain()
-internal val LearnedChange.existedBefore: Boolean get() = before !is LearnedChangeBefore.Variant3
+internal val LearnedChange.existedBefore: Boolean get() = before != null
 
 private fun contentLines(content: String) = content.split("\n")
 
@@ -27,19 +22,8 @@ fun skillLines(name: String, description: String, instructions: String, document
 
 fun skillLines(skill: SkillPackage) = skillLines(skill.name, skill.description, skill.instructions, skill.documents)
 
-private fun LearnedChangeBefore.lines() = when (this) {
-    is LearnedChangeBefore.Variant1 -> skillLines(value)
-    is LearnedChangeBefore.Variant2 -> contentLines(value.content)
-    is LearnedChangeBefore.Variant3 -> emptyList()
-}
-
-private fun LearnedChangeAfter.lines() = when (this) {
-    is LearnedChangeAfter.Variant1 -> skillLines(value)
-    is LearnedChangeAfter.Variant2 -> contentLines(value.content)
-    is LearnedChangeAfter.Variant3 -> emptyList()
-}
-
-fun LearnedChange.diff(): List<DiffLine> = lineDiff(before.lines(), after.lines())
+fun LearnedChange.diff(): List<DiffLine> =
+    lineDiff(before?.let(::skillLines).orEmpty(), after?.let(::skillLines).orEmpty())
 
 private fun commonLengths(a: List<String>, b: List<String>): Array<IntArray> {
     val table = Array(a.size + 1) { IntArray(b.size + 1) }
@@ -84,7 +68,7 @@ fun lineDiff(before: List<String>, after: List<String>): List<DiffLine> {
 }
 
 fun revertPrompt(change: LearnedChange): String {
-    val target = if (change.target == "skill") "skill" else "memory"
+    val target = "skill"
     return if (change.existedBefore) {
         "The $target goes back to how it was before this change. Anything changed since is replaced. The revert is recorded, so you can undo it too."
     } else {
@@ -118,11 +102,10 @@ private val SOURCE_LABELS = mapOf<String, (String?) -> String>(
     "owner" to { _ -> "Added by you" },
     "task" to { name -> "From the automation ${name.orEmpty()}".trim() },
     "bot" to { name -> "From a request by ${name ?: "a bot"}" },
-    "group" to { name -> "From the group chat ${name.orEmpty()}".trim() },
 )
 
 fun memorySourceLabel(memory: Memory): String? =
-    memory.source?.let { source -> SOURCE_LABELS[source.kind]?.invoke(source.name) }
+    memory.source?.let { source -> SOURCE_LABELS[source.kind]?.invoke(null) }
 
 /** Where a memory came from and when it last changed, such as "Added by you · 3 days ago". */
 fun memoryLine(memory: Memory, now: Instant): String =

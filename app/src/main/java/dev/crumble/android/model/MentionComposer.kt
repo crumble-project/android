@@ -94,4 +94,4 @@ fun insertingNewline(into: String, replacing: IntRange? = null): NewlineInsertio
 
 /** The bots an `@` mention can reach from `bot`. */
 fun mentionableBots(bot: Agent, bots: List<Agent>): List<Agent> =
-    if ("delegate" in bot.tools.orEmpty()) bots.filter { it.enabled && it.id != bot.id } else emptyList()
+    bots.filter { it.enabled && it.id != bot.id }

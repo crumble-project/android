@@ -53,7 +53,7 @@ import org.junit.Test
 private const val BASE = "https://crumble.example"
 
 private fun providerList(vararg providers: Pair<String, Boolean>) = providers.joinToString(",", "[", "]") { (id, configured) ->
-    """{"provider":"$id","name":"${id.uppercase()}","configured":$configured,"authMethods":[{"type":"api_key","label":"Key","subscription":false}],"credentialType":null,"apiKey":{"configured":false,"passwordManager":null,"reference":null},"activeLoginId":null,"externalAuth":null}"""
+    """{"provider":"$id","name":"${id.uppercase()}","configured":$configured,"authMethods":[{"type":"api_key","label":"Key","subscription":false}],"credentialType":null,"apiKey":{"configured":false,"passwordManager":null,"reference":null},"activeLoginId":null,"externalAuth":null,"baseUrl":null,"requiresBaseUrl":false}"""
 }
 
 private class RegressionTransport : HttpTransport {
@@ -409,42 +409,15 @@ class DefectRegressionTests {
         model.serverURL = BASE
         model.navigate(Route.Memory)
         runCurrent()
-        val reads = transport.sent("GET /v1/memories").size
+        val reads = transport.sent("GET /v1/agents/a1").size
         model.completeSignIn()
         runCurrent()
 
         assertEquals(Route.Memory, model.route)
         assertEquals("a1", model.selectedAgentID)
-        assertTrue(transport.sent("GET /v1/memories").size > reads)
+        assertTrue(transport.sent("GET /v1/agents/a1").size > reads)
     }
 
     // Job questions
 
-    @Test
-    fun aJobListThatLandsAfterASessionChangeIsDropped() = runTest {
-        val transport = connecting(RegressionTransport())
-        transport.responses["GET /v1/agents/a1/coding-jobs"] = 200 to """{"jobs":[{"name":"old","conversationId":"c","status":"idle"}]}"""
-        transport.responses["GET /v1/agents/a1/desktop-jobs"] = 200 to """{"jobs":[]}"""
-        transport.responses["POST /v1/agents/a1/coding-jobs/fix/answer"] = 200 to """{"answered":true}"""
-        val model = model(transport, backgroundScope)
-        model.token = "session"
-        model.serverURL = BASE
-        model.selectAgent("a1")
-        model.openJob(JobRef(JobKind.coding, "fix"))
-        runCurrent()
-        val late = transport.hold("GET /v1/agents/a1/coding-jobs")
-        model.answerJobQuestion("fix", "q1", "That one")
-        runCurrent()
-
-        transport.held.clear()
-        transport.responses["GET /v1/agents/a1/coding-jobs"] = 200 to """{"jobs":[]}"""
-        model.email = "me@example.com"
-        model.completeSignIn()
-        runCurrent()
-        model.selectAgent("a1")
-        runCurrent()
-        late.complete(Unit)
-        runCurrent()
-        assertTrue(model.jobs.none { it.name == "old" })
-    }
 }
