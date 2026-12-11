@@ -20,9 +20,8 @@ import dev.crumble.android.model.Message
 import dev.crumble.android.model.attentionChat
 import dev.crumble.android.model.attentionEventIDs
 import dev.crumble.android.network.APIClient
-import dev.crumble.android.push.ChatAttentionChat
 
-private class AttentionContext(val api: APIClient, val viewId: String, val chat: ChatAttentionChat) {
+private class AttentionContext(val api: APIClient, val viewId: String, val chat: String) {
     var viewport by mutableStateOf(Rect.Zero)
 }
 
@@ -30,7 +29,7 @@ internal val LocalAttentionWindowID = staticCompositionLocalOf<String?> { null }
 private val LocalAttention = staticCompositionLocalOf<AttentionContext?> { null }
 
 @Composable
-internal fun AttentionChat(model: AppModel, chat: ChatAttentionChat, ready: Boolean, content: @Composable () -> Unit) {
+internal fun AttentionChat(model: AppModel, chat: String, ready: Boolean, content: @Composable () -> Unit) {
     val api = model.client
     val windowID = LocalAttentionWindowID.current
     var context by remember(model, api, chat, ready, windowID) { mutableStateOf<AttentionContext?>(null) }

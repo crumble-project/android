@@ -1,14 +1,10 @@
 package dev.crumble.android.model
 
-import dev.crumble.android.generated.GroupChat
-
 private const val PENDING_PREFIX = "pending:"
 
 sealed class PaletteAction {
     data class OpenBot(val id: String) : PaletteAction()
-    data class OpenGroup(val id: String) : PaletteAction()
     data object NewBot : PaletteAction()
-    data object NewGroup : PaletteAction()
     data class OpenPage(val route: Route) : PaletteAction()
     data class SetTheme(val theme: ThemeChoice) : PaletteAction()
 }
@@ -25,18 +21,13 @@ data class PaletteSection(val heading: String, val items: List<PaletteItem>)
 
 fun paletteSections(
     agents: List<Agent>,
-    groups: List<GroupChat>,
     theme: ThemeChoice,
 ): List<PaletteSection> {
     val bots = agents.filterNot { it.id.startsWith(PENDING_PREFIX) }.map {
         PaletteItem(it.name, PaletteAction.OpenBot(it.id), note = "Paused".takeUnless { _ -> it.enabled })
     }
-    val chats = groups.filterNot { it.id.startsWith(PENDING_PREFIX) }.map {
-        PaletteItem(it.name, PaletteAction.OpenGroup(it.id))
-    }
-    val create = listOfNotNull(
+    val create = listOf(
         PaletteItem("New bot", PaletteAction.NewBot),
-        PaletteItem("New group chat", PaletteAction.NewGroup).takeIf { agents.size >= MIN_GROUP_MEMBERS },
     )
     val pages = WORKSPACE_PAGES.map { route ->
         val terms = if (route == Route.Tasks) listOf(route.title, "Automations") else listOf(route.title)
@@ -55,7 +46,6 @@ fun paletteSections(
     }
     return listOf(
         PaletteSection("Bots", bots),
-        PaletteSection("Group chats", chats),
         PaletteSection("Create", create),
         PaletteSection("Workspace", pages),
         PaletteSection("Settings", settings),

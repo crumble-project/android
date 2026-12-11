@@ -75,8 +75,6 @@ data class ActivityEventPayloadVariant1(
     val `createdAt`: String,
     val `executionId`: String? = null,
     val `jobName`: String? = null,
-    val `groupId`: String? = null,
-    val `groupName`: String? = null,
     val `waitingFor`: String? = null,
     val additionalProperties: Map<String, JsonElement> = emptyMap(),
 )
@@ -93,23 +91,21 @@ private data class ActivityEventPayloadVariant1Fields(
     val `createdAt`: String,
     val `executionId`: String? = null,
     val `jobName`: String? = null,
-    val `groupId`: String? = null,
-    val `groupName`: String? = null,
     val `waitingFor`: String? = null,
 )
 object ActivityEventPayloadVariant1Codec : KSerializer<ActivityEventPayloadVariant1> {
-    private val declared = setOf("type", "eventId", "serverId", "agentId", "agentName", "entryId", "origin", "preview", "createdAt", "executionId", "jobName", "groupId", "groupName", "waitingFor")
+    private val declared = setOf("type", "eventId", "serverId", "agentId", "agentName", "entryId", "origin", "preview", "createdAt", "executionId", "jobName", "waitingFor")
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ActivityEventPayloadVariant1")
     override fun deserialize(decoder: Decoder): ActivityEventPayloadVariant1 {
         val input = decoder as JsonDecoder
         val element = input.decodeJsonElement().jsonObject
         val fields = input.json.decodeFromJsonElement<ActivityEventPayloadVariant1Fields>(JsonObject(element.filterKeys { it in declared }))
         val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return ActivityEventPayloadVariant1(fields.`type`, fields.`eventId`, fields.`serverId`, fields.`agentId`, fields.`agentName`, fields.`entryId`, fields.`origin`, fields.`preview`, fields.`createdAt`, fields.`executionId`, fields.`jobName`, fields.`groupId`, fields.`groupName`, fields.`waitingFor`, additional)
+        return ActivityEventPayloadVariant1(fields.`type`, fields.`eventId`, fields.`serverId`, fields.`agentId`, fields.`agentName`, fields.`entryId`, fields.`origin`, fields.`preview`, fields.`createdAt`, fields.`executionId`, fields.`jobName`, fields.`waitingFor`, additional)
     }
     override fun serialize(encoder: Encoder, value: ActivityEventPayloadVariant1) {
         val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(ActivityEventPayloadVariant1Fields(value.`type`, value.`eventId`, value.`serverId`, value.`agentId`, value.`agentName`, value.`entryId`, value.`origin`, value.`preview`, value.`createdAt`, value.`executionId`, value.`jobName`, value.`groupId`, value.`groupName`, value.`waitingFor`)).jsonObject
+        val fields = output.json.encodeToJsonElement(ActivityEventPayloadVariant1Fields(value.`type`, value.`eventId`, value.`serverId`, value.`agentId`, value.`agentName`, value.`entryId`, value.`origin`, value.`preview`, value.`createdAt`, value.`executionId`, value.`jobName`, value.`waitingFor`)).jsonObject
         val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
         output.encodeJsonElement(JsonObject(additional + fields))
     }
@@ -210,20 +206,16 @@ data class Agent(
     val `avatar`: BotAvatarDefinition,
     val `description`: String,
     val `instructions`: String,
+    val `profileRevision`: String? = null,
+    val `memory`: String,
     val `provider`: String,
     val `model`: String,
     val `webSearchProvider`: String? = null,
-    val `enabled`: Boolean,
     val `tools`: List<String>,
-    val `skills`: List<AgentSkillsItem>,
-    val `sharedSkills`: List<String>? = null,
-    val `sharedMemory`: Boolean? = null,
     val `mcpServers`: List<String>,
     val `delegates`: List<String>,
     val `inference`: AgentInference? = null,
     val `desktopModel`: AgentDesktopModel? = null,
-    val `review`: AgentReview? = null,
-    val `reviewModel`: AgentReviewModel? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
 )
@@ -248,23 +240,20 @@ data class AgentPreview(
     val `avatar`: BotAvatarDefinition,
     val `description`: String,
     val `instructions`: String,
+    val `profileRevision`: String? = null,
+    val `memory`: String,
     val `provider`: String,
     val `model`: String,
     val `webSearchProvider`: String? = null,
-    val `enabled`: Boolean,
     val `tools`: List<String>,
-    val `skills`: List<AgentPreviewSkillsItem>,
-    val `sharedSkills`: List<String>? = null,
-    val `sharedMemory`: Boolean? = null,
     val `mcpServers`: List<String>,
     val `delegates`: List<String>,
     val `inference`: AgentPreviewInference? = null,
     val `desktopModel`: AgentPreviewDesktopModel? = null,
-    val `review`: AgentPreviewReview? = null,
-    val `reviewModel`: AgentPreviewReviewModel? = null,
     val `createdAt`: String,
     val `updatedAt`: String,
     val `lastMessage`: String? = null,
+    val `status`: String,
 )
 
 @Serializable
@@ -281,55 +270,9 @@ data class AgentPreviewInference(
 )
 
 @Serializable
-data class AgentPreviewReview(
-    val `enabled`: Boolean,
-    val `skillThreshold`: Long,
-    val `memoryThreshold`: Long,
-    val `maxInputTokens`: Long? = null,
-)
-
-@Serializable
-data class AgentPreviewReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class AgentPreviewSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
-data class AgentReview(
-    val `enabled`: Boolean,
-    val `skillThreshold`: Long,
-    val `memoryThreshold`: Long,
-    val `maxInputTokens`: Long? = null,
-)
-
-@Serializable
-data class AgentReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class AgentSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
 data class AnswerCodingJobRequest(
     val `questionId`: String,
     val `text`: String,
-)
-
-@Serializable
-data class AnswerProviderLoginRequest(
-    val `promptId`: String,
-    val `value`: String,
 )
 
 @Serializable
@@ -348,31 +291,21 @@ data class ApproveBotRequestRequestProposal(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `instructions`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `memory`: OptionalField<String> = OptionalField.Absent,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `provider`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `model`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `webSearchProvider`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `tools`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skills`: OptionalField<List<ApproveBotRequestRequestProposalSkillsItem>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedSkills`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedMemory`: OptionalField<Boolean> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `mcpServers`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `delegates`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `inference`: OptionalField<ApproveBotRequestRequestProposalInference> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `review`: OptionalField<ApproveBotRequestRequestProposalReview> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `reviewModel`: OptionalField<ApproveBotRequestRequestProposalReviewModel?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `desktopModel`: OptionalField<ApproveBotRequestRequestProposalDesktopModel?> = OptionalField.Absent,
 )
@@ -382,6 +315,8 @@ data class ApproveBotRequestRequestProposalAvatar(
     val `definition`: ApproveBotRequestRequestProposalAvatarDefinition,
     val `color`: String,
     val `eyeColor`: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `material`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -423,44 +358,9 @@ data class ApproveBotRequestRequestProposalInference(
 )
 
 @Serializable
-data class ApproveBotRequestRequestProposalReview(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skillThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `memoryThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `maxInputTokens`: OptionalField<Long> = OptionalField.Absent,
-)
-
-@Serializable
-data class ApproveBotRequestRequestProposalReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class ApproveBotRequestRequestProposalSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
 data class ApproveBotRequestResponse(
     val `request`: BotRequest,
     val `agent`: Agent,
-)
-
-@Serializable
-data class AssignSkillBotRequest(
-    val `botId`: String,
-    val `assigned`: Boolean,
-)
-
-@Serializable
-data class AssignSkillBotResponse(
-    val `skipped`: Boolean,
 )
 
 @Serializable
@@ -468,6 +368,7 @@ data class BotAvatarDefinition(
     val `definition`: BotAvatarDefinitionDefinition,
     val `color`: String,
     val `eyeColor`: String,
+    val `material`: String? = null,
 )
 
 @Serializable
@@ -520,19 +421,14 @@ data class BotRequestProposal(
     val `avatar`: BotRequestProposalAvatar? = null,
     val `description`: String? = null,
     val `instructions`: String? = null,
+    val `memory`: String? = null,
     val `provider`: String? = null,
     val `model`: String? = null,
     val `webSearchProvider`: String? = null,
-    val `enabled`: Boolean? = null,
     val `tools`: List<String>? = null,
-    val `skills`: List<BotRequestProposalSkillsItem>? = null,
-    val `sharedSkills`: List<String>? = null,
-    val `sharedMemory`: Boolean? = null,
     val `mcpServers`: List<String>? = null,
     val `delegates`: List<String>? = null,
     val `inference`: BotRequestProposalInference? = null,
-    val `review`: BotRequestProposalReview? = null,
-    val `reviewModel`: BotRequestProposalReviewModel? = null,
     val `desktopModel`: BotRequestProposalDesktopModel? = null,
 )
 
@@ -541,6 +437,7 @@ data class BotRequestProposalAvatar(
     val `definition`: BotRequestProposalAvatarDefinition,
     val `color`: String,
     val `eyeColor`: String,
+    val `material`: String? = null,
 )
 
 @Serializable
@@ -579,47 +476,39 @@ data class BotRequestProposalInference(
 )
 
 @Serializable
-data class BotRequestProposalReview(
-    val `enabled`: Boolean? = null,
-    val `skillThreshold`: Long? = null,
-    val `memoryThreshold`: Long? = null,
-    val `maxInputTokens`: Long? = null,
-)
-
-@Serializable
-data class BotRequestProposalReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class BotRequestProposalSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
-data class BrowseSkillRepositoryRequest(
-    val `location`: String,
-)
-
-@Serializable
-data class CallRequest(
-    val `id`: String,
+data class BotStatusEvent(
     val `agentId`: String,
-    val `number`: String,
-    val `callee`: String,
-    val `goal`: String,
-    val `opening`: String,
     val `status`: String,
-    val `callId`: String?,
-    val `conversationId`: String?,
-    val `outcome`: String?,
-    val `error`: String?,
-    val `requestedAt`: String,
-    val `decidedAt`: String?,
-    val `endedAt`: String?,
 )
+
+@Serializable(with = BotStatusEventPayloadCodec::class)
+data class BotStatusEventPayload(
+    val `agentId`: String,
+    val `status`: String,
+    val additionalProperties: Map<String, JsonElement> = emptyMap(),
+)
+@Serializable
+private data class BotStatusEventPayloadFields(
+    val `agentId`: String,
+    val `status`: String,
+)
+object BotStatusEventPayloadCodec : KSerializer<BotStatusEventPayload> {
+    private val declared = setOf("agentId", "status")
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("BotStatusEventPayload")
+    override fun deserialize(decoder: Decoder): BotStatusEventPayload {
+        val input = decoder as JsonDecoder
+        val element = input.decodeJsonElement().jsonObject
+        val fields = input.json.decodeFromJsonElement<BotStatusEventPayloadFields>(JsonObject(element.filterKeys { it in declared }))
+        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
+        return BotStatusEventPayload(fields.`agentId`, fields.`status`, additional)
+    }
+    override fun serialize(encoder: Encoder, value: BotStatusEventPayload) {
+        val output = encoder as JsonEncoder
+        val fields = output.json.encodeToJsonElement(BotStatusEventPayloadFields(value.`agentId`, value.`status`)).jsonObject
+        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
+        output.encodeJsonElement(JsonObject(additional + fields))
+    }
+}
 
 @Serializable
 data class Capabilities(
@@ -642,7 +531,6 @@ data class ChangeActivity(
 data class ChangeSource(
     val `executionId`: String? = null,
     val `conversationId`: String? = null,
-    val `groupId`: String? = null,
 )
 
 @Serializable
@@ -725,8 +613,19 @@ data class CompleteGithubAppSignInRequest(
 )
 
 @Serializable
+data class CompleteRescueTaskRequest(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `sessionId`: OptionalField<String?> = OptionalField.Absent,
+)
+
+@Serializable
 data class ConnectPasswordManagerRequest(
     val `token`: String,
+)
+
+@Serializable
+data class ContinueRescueTaskInWorkspaceRequest(
+    val `botId`: String,
 )
 
 @Serializable
@@ -740,11 +639,6 @@ data class Conversation(
 )
 
 @Serializable
-data class CreateAgentMemoryRequest(
-    val `content`: String,
-)
-
-@Serializable
 data class CreateAgentRequest(
     val `name`: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -754,31 +648,21 @@ data class CreateAgentRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `instructions`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `memory`: OptionalField<String> = OptionalField.Absent,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `provider`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `model`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `webSearchProvider`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `tools`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skills`: OptionalField<List<CreateAgentRequestSkillsItem>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedSkills`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedMemory`: OptionalField<Boolean> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `mcpServers`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `delegates`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `inference`: OptionalField<CreateAgentRequestInference> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `review`: OptionalField<CreateAgentRequestReview> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `reviewModel`: OptionalField<CreateAgentRequestReviewModel?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `desktopModel`: OptionalField<CreateAgentRequestDesktopModel?> = OptionalField.Absent,
 )
@@ -788,6 +672,8 @@ data class CreateAgentRequestAvatar(
     val `definition`: CreateAgentRequestAvatarDefinition,
     val `color`: String,
     val `eyeColor`: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `material`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -829,46 +715,6 @@ data class CreateAgentRequestInference(
 )
 
 @Serializable
-data class CreateAgentRequestReview(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skillThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `memoryThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `maxInputTokens`: OptionalField<Long> = OptionalField.Absent,
-)
-
-@Serializable
-data class CreateAgentRequestReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class CreateAgentRequestSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
-data class CreateAgentSkillRequest(
-    val `name`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `description`: OptionalField<String> = OptionalField.Absent,
-    val `instructions`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `documents`: OptionalField<List<CreateAgentSkillRequestDocumentsItem>> = OptionalField.Absent,
-)
-
-@Serializable
-data class CreateAgentSkillRequestDocumentsItem(
-    val `path`: String,
-    val `content`: String,
-)
-
-@Serializable
 data class CreateEventSourceRequest(
     val `name`: String,
 )
@@ -894,12 +740,6 @@ data class CreateGithubAppManifestRequest(
 data class CreateGithubAppManifestResponse(
     val `url`: String,
     val `manifest`: String,
-)
-
-@Serializable
-data class CreateGroupChatRequest(
-    val `name`: String,
-    val `memberIds`: List<String>,
 )
 
 @Serializable
@@ -947,50 +787,20 @@ data class CreateMcpServerRequestTokenReference(
 )
 
 @Serializable
-data class CreateScheduleRequest(
-    val `agentId`: String,
-    val `name`: String,
+data class CreateRescueTaskRequest(
+    val `gliaTaskId`: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `kind`: OptionalField<String> = OptionalField.Absent,
+    val `title`: OptionalField<String?> = OptionalField.Absent,
+    val `repo`: String,
+    val `branch`: String,
+    val `baseRev`: String,
+    val `cwd`: String,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `prompt`: OptionalField<String> = OptionalField.Absent,
+    val `sessionId`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `command`: OptionalField<String?> = OptionalField.Absent,
+    val `worktree`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `timeoutSeconds`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `notify`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `cron`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `timezone`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `runAt`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `eventSourceId`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-)
-
-@Serializable
-data class CreateSharedMemoryRequest(
-    val `content`: String,
-)
-
-@Serializable
-data class CreateSkillRequest(
-    val `name`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `description`: OptionalField<String> = OptionalField.Absent,
-    val `instructions`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `documents`: OptionalField<List<CreateSkillRequestDocumentsItem>> = OptionalField.Absent,
-)
-
-@Serializable
-data class CreateSkillRequestDocumentsItem(
-    val `path`: String,
-    val `content`: String,
+    val `sandboxId`: OptionalField<String?> = OptionalField.Absent,
 )
 
 @Serializable
@@ -1045,9 +855,19 @@ data class Credentials(
 )
 
 @Serializable
-data class DeclineAgentHeldActionRequest(
+data class DelegateRescueTaskByGliaTaskIdRequest(
+    val `botId`: String,
+    val `expectedEpoch`: Long,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `reason`: OptionalField<String> = OptionalField.Absent,
+    val `instruction`: OptionalField<String> = OptionalField.Absent,
+)
+
+@Serializable
+data class DelegateRescueTaskRequest(
+    val `botId`: String,
+    val `expectedEpoch`: Long,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `instruction`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -1056,6 +876,37 @@ data class DesktopControl(
     val `changes`: Long,
     val `updatedAt`: String,
 )
+
+@Serializable(with = DesktopControlEventPayloadCodec::class)
+data class DesktopControlEventPayload(
+    val `holder`: String,
+    val `changes`: Long,
+    val `updatedAt`: String,
+    val additionalProperties: Map<String, JsonElement> = emptyMap(),
+)
+@Serializable
+private data class DesktopControlEventPayloadFields(
+    val `holder`: String,
+    val `changes`: Long,
+    val `updatedAt`: String,
+)
+object DesktopControlEventPayloadCodec : KSerializer<DesktopControlEventPayload> {
+    private val declared = setOf("holder", "changes", "updatedAt")
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("DesktopControlEventPayload")
+    override fun deserialize(decoder: Decoder): DesktopControlEventPayload {
+        val input = decoder as JsonDecoder
+        val element = input.decodeJsonElement().jsonObject
+        val fields = input.json.decodeFromJsonElement<DesktopControlEventPayloadFields>(JsonObject(element.filterKeys { it in declared }))
+        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
+        return DesktopControlEventPayload(fields.`holder`, fields.`changes`, fields.`updatedAt`, additional)
+    }
+    override fun serialize(encoder: Encoder, value: DesktopControlEventPayload) {
+        val output = encoder as JsonEncoder
+        val fields = output.json.encodeToJsonElement(DesktopControlEventPayloadFields(value.`holder`, value.`changes`, value.`updatedAt`)).jsonObject
+        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
+        output.encodeJsonElement(JsonObject(additional + fields))
+    }
+}
 
 @Serializable
 data class DesktopJob(
@@ -1221,50 +1072,6 @@ object GetOpenAPIResponseCodec : KSerializer<GetOpenAPIResponse> {
 }
 
 @Serializable
-data class GetVoiceGatewayResponse(
-    val `config`: GetVoiceGatewayResponseConfig,
-    val `token`: GetVoiceGatewayResponseToken?,
-    val `status`: String,
-    val `connectedAt`: String?,
-    val `lines`: List<GetVoiceGatewayResponseLinesItem>,
-    val `unavailableLines`: List<GetVoiceGatewayResponseUnavailableLinesItem>,
-)
-
-@Serializable
-data class GetVoiceGatewayResponseConfig(
-    val `enabled`: Boolean,
-    val `ownerNumbers`: List<String>,
-    val `lines`: List<GetVoiceGatewayResponseConfigLinesItem>,
-)
-
-@Serializable
-data class GetVoiceGatewayResponseConfigLinesItem(
-    val `username`: String,
-    val `botId`: String,
-    val `displayName`: String?,
-    val `callsOwner`: Boolean,
-    val `callsOthers`: Boolean,
-)
-
-@Serializable
-data class GetVoiceGatewayResponseLinesItem(
-    val `username`: String,
-    val `registered`: Boolean,
-    val `error`: String?,
-)
-
-@Serializable
-data class GetVoiceGatewayResponseToken(
-    val `issuedAt`: String,
-)
-
-@Serializable
-data class GetVoiceGatewayResponseUnavailableLinesItem(
-    val `username`: String,
-    val `reason`: String,
-)
-
-@Serializable
 data class GetWebSearchResponse(
     val `defaultProvider`: String,
     val `exaKeyConfigured`: Boolean,
@@ -1298,679 +1105,6 @@ data class GitHubApp(
 )
 
 @Serializable
-data class GroupActivity(
-    val `paused`: Boolean,
-    val `botTurns`: Double,
-    val `members`: List<GroupMemberActivity>,
-)
-
-@Serializable
-data class GroupChat(
-    val `id`: String,
-    val `name`: String,
-    val `memberIds`: List<String>,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-)
-
-@Serializable
-data class GroupChatSnapshot(
-    val `messages`: List<TranscriptMessage>,
-    val `hasMore`: Boolean,
-    val `oldestEntryId`: String?,
-    val `groupChat`: GroupChat,
-    val `activity`: GroupActivity,
-    val `updatedAt`: Double,
-)
-
-@Serializable
-data class GroupMemberActivity(
-    val `agentId`: String,
-    val `status`: String,
-    val `error`: String?,
-)
-
-@Serializable
-data class GroupMessageReceipt(
-    val `requestId`: String,
-    val `entryId`: String,
-)
-
-@Serializable(with = GroupSnapshotEventPayloadCodec::class)
-data class GroupSnapshotEventPayload(
-    val `messages`: List<GroupSnapshotEventPayloadMessagesItem>,
-    val `hasMore`: Boolean,
-    val `oldestEntryId`: String?,
-    val `groupChat`: GroupSnapshotEventPayloadGroupChat,
-    val `activity`: GroupSnapshotEventPayloadActivity,
-    val `updatedAt`: Double,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadFields(
-    val `messages`: List<GroupSnapshotEventPayloadMessagesItem>,
-    val `hasMore`: Boolean,
-    val `oldestEntryId`: String?,
-    val `groupChat`: GroupSnapshotEventPayloadGroupChat,
-    val `activity`: GroupSnapshotEventPayloadActivity,
-    val `updatedAt`: Double,
-)
-object GroupSnapshotEventPayloadCodec : KSerializer<GroupSnapshotEventPayload> {
-    private val declared = setOf("messages", "hasMore", "oldestEntryId", "groupChat", "activity", "updatedAt")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayload")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayload {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayload(fields.`messages`, fields.`hasMore`, fields.`oldestEntryId`, fields.`groupChat`, fields.`activity`, fields.`updatedAt`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayload) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadFields(value.`messages`, value.`hasMore`, value.`oldestEntryId`, value.`groupChat`, value.`activity`, value.`updatedAt`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadActivityCodec::class)
-data class GroupSnapshotEventPayloadActivity(
-    val `paused`: Boolean,
-    val `botTurns`: Double,
-    val `members`: List<GroupSnapshotEventPayloadActivityMembersItem>,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadActivityFields(
-    val `paused`: Boolean,
-    val `botTurns`: Double,
-    val `members`: List<GroupSnapshotEventPayloadActivityMembersItem>,
-)
-object GroupSnapshotEventPayloadActivityCodec : KSerializer<GroupSnapshotEventPayloadActivity> {
-    private val declared = setOf("paused", "botTurns", "members")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadActivity")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadActivity {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadActivityFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadActivity(fields.`paused`, fields.`botTurns`, fields.`members`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadActivity) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadActivityFields(value.`paused`, value.`botTurns`, value.`members`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadActivityMembersItemCodec::class)
-data class GroupSnapshotEventPayloadActivityMembersItem(
-    val `agentId`: String,
-    val `status`: String,
-    val `error`: String?,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadActivityMembersItemFields(
-    val `agentId`: String,
-    val `status`: String,
-    val `error`: String?,
-)
-object GroupSnapshotEventPayloadActivityMembersItemCodec : KSerializer<GroupSnapshotEventPayloadActivityMembersItem> {
-    private val declared = setOf("agentId", "status", "error")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadActivityMembersItem")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadActivityMembersItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadActivityMembersItemFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadActivityMembersItem(fields.`agentId`, fields.`status`, fields.`error`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadActivityMembersItem) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadActivityMembersItemFields(value.`agentId`, value.`status`, value.`error`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadGroupChatCodec::class)
-data class GroupSnapshotEventPayloadGroupChat(
-    val `id`: String,
-    val `name`: String,
-    val `memberIds`: List<String>,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadGroupChatFields(
-    val `id`: String,
-    val `name`: String,
-    val `memberIds`: List<String>,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-)
-object GroupSnapshotEventPayloadGroupChatCodec : KSerializer<GroupSnapshotEventPayloadGroupChat> {
-    private val declared = setOf("id", "name", "memberIds", "createdAt", "updatedAt")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadGroupChat")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadGroupChat {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadGroupChatFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadGroupChat(fields.`id`, fields.`name`, fields.`memberIds`, fields.`createdAt`, fields.`updatedAt`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadGroupChat) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadGroupChatFields(value.`id`, value.`name`, value.`memberIds`, value.`createdAt`, value.`updatedAt`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemCodec::class)
-data class GroupSnapshotEventPayloadMessagesItem(
-    val `id`: String,
-    val `entryId`: String,
-    val `requestId`: String? = null,
-    val `role`: String,
-    val `content`: String,
-    val `blocks`: List<TranscriptBlock>? = null,
-    val `stopReason`: String? = null,
-    val `timestamp`: Double? = null,
-    val `kind`: String? = null,
-    val `replyTo`: String? = null,
-    val `replyPreview`: String? = null,
-    val `replyReferences`: List<GroupSnapshotEventPayloadMessagesItemReplyReferencesItem>,
-    val `origin`: GroupSnapshotEventPayloadMessagesItemOrigin? = null,
-    val `communication`: GroupSnapshotEventPayloadMessagesItemCommunication? = null,
-    val `jobQuestion`: GroupSnapshotEventPayloadMessagesItemJobQuestion? = null,
-    val `heldAction`: GroupSnapshotEventPayloadMessagesItemHeldAction? = null,
-    val `call`: GroupSnapshotEventPayloadMessagesItemCall? = null,
-    val `files`: List<GroupSnapshotEventPayloadMessagesItemFilesItem>? = null,
-    val `toolCallId`: String? = null,
-    val `toolName`: String? = null,
-    val `isError`: Boolean? = null,
-    val `toolDetails`: JsonElement? = null,
-    val `presentation`: MessagePresentation? = null,
-    val `sources`: List<GroupSnapshotEventPayloadMessagesItemSourcesItem>? = null,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemFields(
-    val `id`: String,
-    val `entryId`: String,
-    val `requestId`: String? = null,
-    val `role`: String,
-    val `content`: String,
-    val `blocks`: List<TranscriptBlock>? = null,
-    val `stopReason`: String? = null,
-    val `timestamp`: Double? = null,
-    val `kind`: String? = null,
-    val `replyTo`: String? = null,
-    val `replyPreview`: String? = null,
-    val `replyReferences`: List<GroupSnapshotEventPayloadMessagesItemReplyReferencesItem>,
-    val `origin`: GroupSnapshotEventPayloadMessagesItemOrigin? = null,
-    val `communication`: GroupSnapshotEventPayloadMessagesItemCommunication? = null,
-    val `jobQuestion`: GroupSnapshotEventPayloadMessagesItemJobQuestion? = null,
-    val `heldAction`: GroupSnapshotEventPayloadMessagesItemHeldAction? = null,
-    val `call`: GroupSnapshotEventPayloadMessagesItemCall? = null,
-    val `files`: List<GroupSnapshotEventPayloadMessagesItemFilesItem>? = null,
-    val `toolCallId`: String? = null,
-    val `toolName`: String? = null,
-    val `isError`: Boolean? = null,
-    val `toolDetails`: JsonElement? = null,
-    val `presentation`: MessagePresentation? = null,
-    val `sources`: List<GroupSnapshotEventPayloadMessagesItemSourcesItem>? = null,
-)
-object GroupSnapshotEventPayloadMessagesItemCodec : KSerializer<GroupSnapshotEventPayloadMessagesItem> {
-    private val declared = setOf("id", "entryId", "requestId", "role", "content", "blocks", "stopReason", "timestamp", "kind", "replyTo", "replyPreview", "replyReferences", "origin", "communication", "jobQuestion", "heldAction", "call", "files", "toolCallId", "toolName", "isError", "toolDetails", "presentation", "sources")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItem")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItem(fields.`id`, fields.`entryId`, fields.`requestId`, fields.`role`, fields.`content`, fields.`blocks`, fields.`stopReason`, fields.`timestamp`, fields.`kind`, fields.`replyTo`, fields.`replyPreview`, fields.`replyReferences`, fields.`origin`, fields.`communication`, fields.`jobQuestion`, fields.`heldAction`, fields.`call`, fields.`files`, fields.`toolCallId`, fields.`toolName`, fields.`isError`, fields.`toolDetails`, fields.`presentation`, fields.`sources`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItem) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemFields(value.`id`, value.`entryId`, value.`requestId`, value.`role`, value.`content`, value.`blocks`, value.`stopReason`, value.`timestamp`, value.`kind`, value.`replyTo`, value.`replyPreview`, value.`replyReferences`, value.`origin`, value.`communication`, value.`jobQuestion`, value.`heldAction`, value.`call`, value.`files`, value.`toolCallId`, value.`toolName`, value.`isError`, value.`toolDetails`, value.`presentation`, value.`sources`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemCallCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemCall(
-    val `callId`: String,
-    val `direction`: String,
-    val `callee`: String? = null,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemCallFields(
-    val `callId`: String,
-    val `direction`: String,
-    val `callee`: String? = null,
-)
-object GroupSnapshotEventPayloadMessagesItemCallCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemCall> {
-    private val declared = setOf("callId", "direction", "callee")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemCall")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemCall {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemCallFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemCall(fields.`callId`, fields.`direction`, fields.`callee`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemCall) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemCallFields(value.`callId`, value.`direction`, value.`callee`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemCommunicationCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemCommunication(
-    val `executionId`: String,
-    val `fromAgentId`: String,
-    val `fromName`: String,
-    val `toAgentId`: String,
-    val `toName`: String,
-    val `status`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemCommunicationFields(
-    val `executionId`: String,
-    val `fromAgentId`: String,
-    val `fromName`: String,
-    val `toAgentId`: String,
-    val `toName`: String,
-    val `status`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemCommunicationCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemCommunication> {
-    private val declared = setOf("executionId", "fromAgentId", "fromName", "toAgentId", "toName", "status")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemCommunication")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemCommunication {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemCommunicationFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemCommunication(fields.`executionId`, fields.`fromAgentId`, fields.`fromName`, fields.`toAgentId`, fields.`toName`, fields.`status`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemCommunication) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemCommunicationFields(value.`executionId`, value.`fromAgentId`, value.`fromName`, value.`toAgentId`, value.`toName`, value.`status`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemFilesItemCodec::class)
-sealed class GroupSnapshotEventPayloadMessagesItemFilesItem {
-    data class Variant1(val value: GroupSnapshotEventPayloadMessagesItemFilesItemVariant1) : GroupSnapshotEventPayloadMessagesItemFilesItem()
-    data class Variant2(val value: GroupSnapshotEventPayloadMessagesItemFilesItemVariant2) : GroupSnapshotEventPayloadMessagesItemFilesItem()
-}
-object GroupSnapshotEventPayloadMessagesItemFilesItemCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemFilesItem> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemFilesItem")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemFilesItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        return when {
-            (element is JsonObject && element["id"] != null && element["name"] != null && element["mimeType"] != null && element["size"] != null) -> GroupSnapshotEventPayloadMessagesItemFilesItem.Variant1(input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant1>(element))
-            (element is JsonObject && element["id"] != null && element["deleted"] != null && element["deleted"] == Json.parseToJsonElement("true")) -> GroupSnapshotEventPayloadMessagesItemFilesItem.Variant2(input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant2>(element))
-            else -> throw SerializationException("Unknown GroupSnapshotEventPayloadMessagesItemFilesItem variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemFilesItem) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is GroupSnapshotEventPayloadMessagesItemFilesItem.Variant1 -> output.json.encodeToJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant1>(value.value)
-            is GroupSnapshotEventPayloadMessagesItemFilesItem.Variant2 -> output.json.encodeToJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant2>(value.value)
-        })
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemFilesItemVariant1Codec::class)
-data class GroupSnapshotEventPayloadMessagesItemFilesItemVariant1(
-    val `id`: String,
-    val `name`: String,
-    val `mimeType`: String,
-    val `size`: Double,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemFilesItemVariant1Fields(
-    val `id`: String,
-    val `name`: String,
-    val `mimeType`: String,
-    val `size`: Double,
-)
-object GroupSnapshotEventPayloadMessagesItemFilesItemVariant1Codec : KSerializer<GroupSnapshotEventPayloadMessagesItemFilesItemVariant1> {
-    private val declared = setOf("id", "name", "mimeType", "size")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemFilesItemVariant1")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemFilesItemVariant1 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant1Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemFilesItemVariant1(fields.`id`, fields.`name`, fields.`mimeType`, fields.`size`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemFilesItemVariant1) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemFilesItemVariant1Fields(value.`id`, value.`name`, value.`mimeType`, value.`size`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemFilesItemVariant2Codec::class)
-data class GroupSnapshotEventPayloadMessagesItemFilesItemVariant2(
-    val `id`: String,
-    val `deleted`: Boolean,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemFilesItemVariant2Fields(
-    val `id`: String,
-    val `deleted`: Boolean,
-)
-object GroupSnapshotEventPayloadMessagesItemFilesItemVariant2Codec : KSerializer<GroupSnapshotEventPayloadMessagesItemFilesItemVariant2> {
-    private val declared = setOf("id", "deleted")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemFilesItemVariant2")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemFilesItemVariant2 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemFilesItemVariant2Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemFilesItemVariant2(fields.`id`, fields.`deleted`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemFilesItemVariant2) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemFilesItemVariant2Fields(value.`id`, value.`deleted`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemHeldActionCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemHeldAction(
-    val `id`: String,
-    val `job`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemHeldActionFields(
-    val `id`: String,
-    val `job`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemHeldActionCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemHeldAction> {
-    private val declared = setOf("id", "job")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemHeldAction")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemHeldAction {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemHeldActionFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemHeldAction(fields.`id`, fields.`job`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemHeldAction) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemHeldActionFields(value.`id`, value.`job`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemJobQuestionCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemJobQuestion(
-    val `id`: String,
-    val `kind`: String,
-    val `job`: String,
-    val `options`: List<String>? = null,
-    val `multiple`: Boolean? = null,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemJobQuestionFields(
-    val `id`: String,
-    val `kind`: String,
-    val `job`: String,
-    val `options`: List<String>? = null,
-    val `multiple`: Boolean? = null,
-)
-object GroupSnapshotEventPayloadMessagesItemJobQuestionCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemJobQuestion> {
-    private val declared = setOf("id", "kind", "job", "options", "multiple")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemJobQuestion")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemJobQuestion {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemJobQuestionFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemJobQuestion(fields.`id`, fields.`kind`, fields.`job`, fields.`options`, fields.`multiple`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemJobQuestion) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemJobQuestionFields(value.`id`, value.`kind`, value.`job`, value.`options`, value.`multiple`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemOriginCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemOrigin(
-    val `kind`: String,
-    val `name`: String? = null,
-    val `agentId`: String? = null,
-    val `via`: String? = null,
-    val `source`: String? = null,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemOriginFields(
-    val `kind`: String,
-    val `name`: String? = null,
-    val `agentId`: String? = null,
-    val `via`: String? = null,
-    val `source`: String? = null,
-)
-object GroupSnapshotEventPayloadMessagesItemOriginCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemOrigin> {
-    private val declared = setOf("kind", "name", "agentId", "via", "source")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemOrigin")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemOrigin {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemOriginFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemOrigin(fields.`kind`, fields.`name`, fields.`agentId`, fields.`via`, fields.`source`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemOrigin) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemOriginFields(value.`kind`, value.`name`, value.`agentId`, value.`via`, value.`source`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemReplyReferencesItemCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItem(
-    val `eventId`: String,
-    val `surface`: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemFields(
-    val `eventId`: String,
-    val `surface`: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface,
-)
-object GroupSnapshotEventPayloadMessagesItemReplyReferencesItemCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemReplyReferencesItem> {
-    private val declared = setOf("eventId", "surface")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemReplyReferencesItem")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemReplyReferencesItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemReplyReferencesItem(fields.`eventId`, fields.`surface`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItem) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemReplyReferencesItemFields(value.`eventId`, value.`surface`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceCodec::class)
-sealed class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface {
-    data class Variant1(val value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1) : GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
-    data class Variant2(val value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2) : GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
-    data class Variant3(val value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3) : GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
-}
-object GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"text\"")), (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"tool-card\"") && element["toolCallId"] != null), (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"held-action\"") && element["actionId"] != null))
-        require(matches.count { it } == 1) { "Expected exactly one GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface variant" }
-        return when {
-            (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"text\"")) -> GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant1(input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1>(element))
-            (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"tool-card\"") && element["toolCallId"] != null) -> GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant2(input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2>(element))
-            (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"held-action\"") && element["actionId"] != null) -> GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant3(input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3>(element))
-            else -> throw SerializationException("Unknown GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant1 -> output.json.encodeToJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1>(value.value)
-            is GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant2 -> output.json.encodeToJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2>(value.value)
-            is GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant3 -> output.json.encodeToJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3>(value.value)
-        })
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1Codec::class)
-data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1(
-    val `kind`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1Fields(
-    val `kind`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1Codec : KSerializer<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1> {
-    private val declared = setOf("kind")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1(fields.`kind`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1Fields(value.`kind`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Codec::class)
-data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2(
-    val `kind`: String,
-    val `toolCallId`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Fields(
-    val `kind`: String,
-    val `toolCallId`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Codec : KSerializer<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2> {
-    private val declared = setOf("kind", "toolCallId")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2(fields.`kind`, fields.`toolCallId`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Fields(value.`kind`, value.`toolCallId`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Codec::class)
-data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3(
-    val `kind`: String,
-    val `actionId`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields(
-    val `kind`: String,
-    val `actionId`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Codec : KSerializer<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3> {
-    private val declared = setOf("kind", "actionId")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3(fields.`kind`, fields.`actionId`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields(value.`kind`, value.`actionId`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = GroupSnapshotEventPayloadMessagesItemSourcesItemCodec::class)
-data class GroupSnapshotEventPayloadMessagesItemSourcesItem(
-    val `url`: String,
-    val `title`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class GroupSnapshotEventPayloadMessagesItemSourcesItemFields(
-    val `url`: String,
-    val `title`: String,
-)
-object GroupSnapshotEventPayloadMessagesItemSourcesItemCodec : KSerializer<GroupSnapshotEventPayloadMessagesItemSourcesItem> {
-    private val declared = setOf("url", "title")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("GroupSnapshotEventPayloadMessagesItemSourcesItem")
-    override fun deserialize(decoder: Decoder): GroupSnapshotEventPayloadMessagesItemSourcesItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<GroupSnapshotEventPayloadMessagesItemSourcesItemFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return GroupSnapshotEventPayloadMessagesItemSourcesItem(fields.`url`, fields.`title`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: GroupSnapshotEventPayloadMessagesItemSourcesItem) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(GroupSnapshotEventPayloadMessagesItemSourcesItemFields(value.`url`, value.`title`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable
 data class Health(
     val `status`: String,
     val `apiVersion`: Double,
@@ -1983,34 +1117,14 @@ class HeartbeatEvent
 class HeartbeatEventPayload
 
 @Serializable
-data class HeldAction(
-    val `id`: String,
-    val `job`: String,
-    val `action`: String,
-    val `page`: String?,
-    val `ownerMessages`: List<HeldActionOwnerMessagesItem>,
-    val `reason`: String,
-    val `status`: String,
-    val `declineReason`: String?,
-    val `heldAt`: String,
-    val `decidedAt`: String?,
+data class ImportAgentFolderRequest(
+    val `files`: List<ImportAgentFolderRequestFilesItem>,
 )
 
 @Serializable
-data class HeldActionOwnerMessagesItem(
-    val `requestId`: String,
-    val `text`: String,
-    val `from`: String,
-)
-
-@Serializable
-data class InstallSkillsRequest(
-    val `repository`: String,
-    val `branch`: String,
-    val `commit`: String,
-    val `paths`: List<String>,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `botIds`: OptionalField<List<String>> = OptionalField.Absent,
+data class ImportAgentFolderRequestFilesItem(
+    val `path`: String,
+    val `content`: String,
 )
 
 @Serializable
@@ -2020,9 +1134,9 @@ data class Invite(
 )
 
 @Serializable
-data class IssueVoiceGatewayTokenResponse(
-    val `token`: String,
-    val `issuedAt`: String,
+data class IssueRescueConnectionTokenRequest(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `label`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable(with = JobHistoryItemCodec::class)
@@ -2089,27 +1203,6 @@ data class JobTaskItem(
 )
 
 @Serializable
-data class JudgeChoice(
-    val `provider`: String,
-    val `model`: String,
-    val `name`: String,
-    val `kind`: String,
-)
-
-@Serializable
-data class JudgeModel(
-    val `judgeModel`: JudgeModelJudgeModel?,
-    val `effective`: JudgeChoice?,
-    val `choices`: List<JudgeChoice?>,
-)
-
-@Serializable
-data class JudgeModelJudgeModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
 data class LearnedChange(
     val `id`: String,
     val `agentId`: String?,
@@ -2117,85 +1210,11 @@ data class LearnedChange(
     val `target`: String,
     val `targetId`: String,
     val `action`: String,
-    val `before`: LearnedChangeBefore,
-    val `after`: LearnedChangeAfter,
+    val `before`: SkillPackage?,
+    val `after`: SkillPackage?,
     val `source`: ChangeSource?,
     val `revertsId`: String?,
     val `createdAt`: String,
-)
-
-@Serializable(with = LearnedChangeAfterCodec::class)
-sealed class LearnedChangeAfter {
-    data class Variant1(val value: SkillPackage) : LearnedChangeAfter()
-    data class Variant2(val value: Memory) : LearnedChangeAfter()
-    data class Variant3(val value: JsonNull) : LearnedChangeAfter()
-}
-object LearnedChangeAfterCodec : KSerializer<LearnedChangeAfter> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("LearnedChangeAfter")
-    override fun deserialize(decoder: Decoder): LearnedChangeAfter {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        return when {
-            (element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["createdAt"] != null && element["updatedAt"] != null && element["agentId"] != null && element["description"] != null && element["documents"] != null && element["createdBy"] != null && (element["createdBy"] == Json.parseToJsonElement("\"owner\"") || element["createdBy"] == Json.parseToJsonElement("\"bot\"")) && element["sourceExecutionId"] != null && element["useCount"] != null && element["lastUsedAt"] != null && element["state"] != null && (element["state"] == Json.parseToJsonElement("\"active\"") || element["state"] == Json.parseToJsonElement("\"stale\"") || element["state"] == Json.parseToJsonElement("\"archived\"")) && element["pinned"] != null) -> LearnedChangeAfter.Variant1(input.json.decodeFromJsonElement<SkillPackage>(element))
-            (element is JsonObject && element["id"] != null && element["agentId"] != null && element["content"] != null && element["source"] != null && element["createdAt"] != null && element["updatedAt"] != null) -> LearnedChangeAfter.Variant2(input.json.decodeFromJsonElement<Memory>(element))
-            element is JsonNull -> LearnedChangeAfter.Variant3(input.json.decodeFromJsonElement<JsonNull>(element))
-            else -> throw SerializationException("Unknown LearnedChangeAfter variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: LearnedChangeAfter) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is LearnedChangeAfter.Variant1 -> output.json.encodeToJsonElement<SkillPackage>(value.value)
-            is LearnedChangeAfter.Variant2 -> output.json.encodeToJsonElement<Memory>(value.value)
-            is LearnedChangeAfter.Variant3 -> output.json.encodeToJsonElement<JsonNull>(value.value)
-        })
-    }
-}
-
-@Serializable(with = LearnedChangeBeforeCodec::class)
-sealed class LearnedChangeBefore {
-    data class Variant1(val value: SkillPackage) : LearnedChangeBefore()
-    data class Variant2(val value: Memory) : LearnedChangeBefore()
-    data class Variant3(val value: JsonNull) : LearnedChangeBefore()
-}
-object LearnedChangeBeforeCodec : KSerializer<LearnedChangeBefore> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("LearnedChangeBefore")
-    override fun deserialize(decoder: Decoder): LearnedChangeBefore {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        return when {
-            (element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["createdAt"] != null && element["updatedAt"] != null && element["agentId"] != null && element["description"] != null && element["documents"] != null && element["createdBy"] != null && (element["createdBy"] == Json.parseToJsonElement("\"owner\"") || element["createdBy"] == Json.parseToJsonElement("\"bot\"")) && element["sourceExecutionId"] != null && element["useCount"] != null && element["lastUsedAt"] != null && element["state"] != null && (element["state"] == Json.parseToJsonElement("\"active\"") || element["state"] == Json.parseToJsonElement("\"stale\"") || element["state"] == Json.parseToJsonElement("\"archived\"")) && element["pinned"] != null) -> LearnedChangeBefore.Variant1(input.json.decodeFromJsonElement<SkillPackage>(element))
-            (element is JsonObject && element["id"] != null && element["agentId"] != null && element["content"] != null && element["source"] != null && element["createdAt"] != null && element["updatedAt"] != null) -> LearnedChangeBefore.Variant2(input.json.decodeFromJsonElement<Memory>(element))
-            element is JsonNull -> LearnedChangeBefore.Variant3(input.json.decodeFromJsonElement<JsonNull>(element))
-            else -> throw SerializationException("Unknown LearnedChangeBefore variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: LearnedChangeBefore) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is LearnedChangeBefore.Variant1 -> output.json.encodeToJsonElement<SkillPackage>(value.value)
-            is LearnedChangeBefore.Variant2 -> output.json.encodeToJsonElement<Memory>(value.value)
-            is LearnedChangeBefore.Variant3 -> output.json.encodeToJsonElement<JsonNull>(value.value)
-        })
-    }
-}
-
-@Serializable
-data class LearnedEvent(
-    val `type`: String,
-    val `agentId`: String,
-    val `agentName`: String,
-    val `executionId`: String,
-    val `changes`: List<LearnedEventChangesItem>,
-    val `createdAt`: String,
-)
-
-@Serializable
-data class LearnedEventChangesItem(
-    val `changeId`: String,
-    val `target`: String,
-    val `action`: String,
-    val `name`: String,
 )
 
 @Serializable
@@ -2206,31 +1225,6 @@ data class LibraryFile(
     val `size`: Long,
     val `createdAt`: String,
 )
-
-@Serializable(with = ListChangesAgentIdCodec::class)
-sealed class ListChangesAgentId {
-    data class Variant1(val value: String) : ListChangesAgentId()
-    data class Variant2(val value: String) : ListChangesAgentId()
-}
-object ListChangesAgentIdCodec : KSerializer<ListChangesAgentId> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ListChangesAgentId")
-    override fun deserialize(decoder: Decoder): ListChangesAgentId {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        return when {
-            (element is JsonPrimitive && element.isString) -> ListChangesAgentId.Variant1(input.json.decodeFromJsonElement<String>(element))
-            (element == Json.parseToJsonElement("\"shared\"")) -> ListChangesAgentId.Variant2(input.json.decodeFromJsonElement<String>(element))
-            else -> throw SerializationException("Unknown ListChangesAgentId variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: ListChangesAgentId) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is ListChangesAgentId.Variant1 -> output.json.encodeToJsonElement<String>(value.value)
-            is ListChangesAgentId.Variant2 -> output.json.encodeToJsonElement<String>(value.value)
-        })
-    }
-}
 
 @Serializable
 data class ListEventSourcesResponse(
@@ -2276,48 +1270,8 @@ data class ListUsersResponse(
     val `users`: List<AdminUser>,
 )
 
-@Serializable(with = ListedSkillCodec::class)
-sealed class ListedSkill {
-    data class Variant1(val value: ListedSkillVariant1) : ListedSkill()
-    data class Variant2(val value: ListedSkillVariant2) : ListedSkill()
-}
-object ListedSkillCodec : KSerializer<ListedSkill> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ListedSkill")
-    override fun deserialize(decoder: Decoder): ListedSkill {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["createdAt"] != null && element["updatedAt"] != null && element["source"] != null && (element["source"] == Json.parseToJsonElement("\"shared\""))), (element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["path"] != null && element["source"] != null && (element["source"] == Json.parseToJsonElement("\"bundled\""))))
-        require(matches.count { it } == 1) { "Expected exactly one ListedSkill variant" }
-        return when {
-            (element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["createdAt"] != null && element["updatedAt"] != null && element["source"] != null && (element["source"] == Json.parseToJsonElement("\"shared\""))) -> ListedSkill.Variant1(input.json.decodeFromJsonElement<ListedSkillVariant1>(element))
-            (element is JsonObject && element["id"] != null && element["name"] != null && element["instructions"] != null && element["path"] != null && element["source"] != null && (element["source"] == Json.parseToJsonElement("\"bundled\""))) -> ListedSkill.Variant2(input.json.decodeFromJsonElement<ListedSkillVariant2>(element))
-            else -> throw SerializationException("Unknown ListedSkill variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: ListedSkill) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is ListedSkill.Variant1 -> output.json.encodeToJsonElement<ListedSkillVariant1>(value.value)
-            is ListedSkill.Variant2 -> output.json.encodeToJsonElement<ListedSkillVariant2>(value.value)
-        })
-    }
-}
-
 @Serializable
-data class ListedSkillVariant1(
-    val `id`: String,
-    val `name`: String,
-    val `instructions`: String,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-    val `source`: String,
-    val `description`: String? = null,
-    val `origin`: SkillOrigin? = null,
-    val `update`: SkillUpdate? = null,
-)
-
-@Serializable
-data class ListedSkillVariant2(
+data class ListedSkill(
     val `id`: String,
     val `name`: String,
     val `description`: String? = null,
@@ -2431,25 +1385,6 @@ data class McpServerStatus(
 )
 
 @Serializable
-data class Memory(
-    val `id`: String,
-    val `agentId`: String?,
-    val `content`: String,
-    val `source`: MemorySource?,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-)
-
-@Serializable
-data class MemorySource(
-    val `kind`: String,
-    val `name`: String? = null,
-    val `scheduleId`: String? = null,
-    val `agentId`: String? = null,
-    val `groupId`: String? = null,
-)
-
-@Serializable
 data class MessageGatewaysResponse(
     val `gateways`: List<MessageGatewaysResponseGatewaysItem>,
 )
@@ -2506,6 +1441,7 @@ data class Model(
     val `contextWindow`: Double,
     val `reasoning`: Boolean,
     val `thinkingLevels`: List<String>,
+    val `images`: Boolean,
 )
 
 @Serializable
@@ -2534,14 +1470,36 @@ data class PasswordManagers(
 )
 
 @Serializable
-data class PendingSkillUpdate(
-    val `commit`: String,
-    val `name`: String,
-    val `description`: String,
-    val `instructions`: String,
-    val `documents`: List<SkillDocument>,
-    val `skipped`: List<String>,
+data class PinsEvent(
+    val `pinnedConversations`: List<String>,
 )
+
+@Serializable(with = PinsEventPayloadCodec::class)
+data class PinsEventPayload(
+    val `pinnedConversations`: List<String>,
+    val additionalProperties: Map<String, JsonElement> = emptyMap(),
+)
+@Serializable
+private data class PinsEventPayloadFields(
+    val `pinnedConversations`: List<String>,
+)
+object PinsEventPayloadCodec : KSerializer<PinsEventPayload> {
+    private val declared = setOf("pinnedConversations")
+    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("PinsEventPayload")
+    override fun deserialize(decoder: Decoder): PinsEventPayload {
+        val input = decoder as JsonDecoder
+        val element = input.decodeJsonElement().jsonObject
+        val fields = input.json.decodeFromJsonElement<PinsEventPayloadFields>(JsonObject(element.filterKeys { it in declared }))
+        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
+        return PinsEventPayload(fields.`pinnedConversations`, additional)
+    }
+    override fun serialize(encoder: Encoder, value: PinsEventPayload) {
+        val output = encoder as JsonEncoder
+        val fields = output.json.encodeToJsonElement(PinsEventPayloadFields(value.`pinnedConversations`)).jsonObject
+        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
+        output.encodeJsonElement(JsonObject(additional + fields))
+    }
+}
 
 @Serializable
 data class PluginSetting(
@@ -2565,6 +1523,11 @@ data class PluginSettingsPluginsItem(
 )
 
 @Serializable
+data class PollSomaOAuthResponse(
+    val `configured`: Boolean,
+)
+
+@Serializable
 data class PostChatAttentionSeenRequest(
     val `chat`: PostChatAttentionSeenRequestChat,
     val `eventIds`: List<String>,
@@ -2585,151 +1548,20 @@ data class PreviewReasoningRequest(
 )
 
 @Serializable
-data class PreviewScheduleRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `cron`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `runAt`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `eventSourceId`: OptionalField<String?> = OptionalField.Absent,
-    val `timezone`: String,
-)
-
-@Serializable
 data class Provider(
     val `provider`: String,
     val `name`: String,
     val `configured`: Boolean,
-    val `authMethods`: List<ProviderLoginMethod>,
     val `credentialType`: String?,
     val `apiKey`: SecretStatus,
-    val `activeLoginId`: String?,
-    val `externalAuth`: ProviderExternalAuth?,
+    val `baseUrl`: String?,
+    val `requiresBaseUrl`: Boolean,
 )
 
 @Serializable
 data class ProviderConfigured(
     val `provider`: String,
     val `configured`: Boolean,
-)
-
-@Serializable
-data class ProviderExternalAuth(
-    val `status`: String,
-    val `cliVersion`: String?,
-    val `signInCommand`: String?,
-    val `signOutCommand`: String?,
-    val `message`: String?,
-)
-
-@Serializable(with = ProviderLoginEventCodec::class)
-sealed class ProviderLoginEvent {
-    data class Variant1(val value: ProviderLoginEventVariant1) : ProviderLoginEvent()
-    data class Variant2(val value: ProviderLoginEventVariant2) : ProviderLoginEvent()
-    data class Variant3(val value: ProviderLoginEventVariant3) : ProviderLoginEvent()
-    data class Variant4(val value: ProviderLoginEventVariant4) : ProviderLoginEvent()
-}
-object ProviderLoginEventCodec : KSerializer<ProviderLoginEvent> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("ProviderLoginEvent")
-    override fun deserialize(decoder: Decoder): ProviderLoginEvent {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"info\"")) && element["message"] != null), (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"auth_url\"")) && element["url"] != null), (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"device_code\"")) && element["userCode"] != null && element["verificationUri"] != null), (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"progress\"")) && element["message"] != null))
-        require(matches.count { it } == 1) { "Expected exactly one ProviderLoginEvent variant" }
-        return when {
-            (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"info\"")) && element["message"] != null) -> ProviderLoginEvent.Variant1(input.json.decodeFromJsonElement<ProviderLoginEventVariant1>(element))
-            (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"auth_url\"")) && element["url"] != null) -> ProviderLoginEvent.Variant2(input.json.decodeFromJsonElement<ProviderLoginEventVariant2>(element))
-            (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"device_code\"")) && element["userCode"] != null && element["verificationUri"] != null) -> ProviderLoginEvent.Variant3(input.json.decodeFromJsonElement<ProviderLoginEventVariant3>(element))
-            (element is JsonObject && element["type"] != null && (element["type"] == Json.parseToJsonElement("\"progress\"")) && element["message"] != null) -> ProviderLoginEvent.Variant4(input.json.decodeFromJsonElement<ProviderLoginEventVariant4>(element))
-            else -> throw SerializationException("Unknown ProviderLoginEvent variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: ProviderLoginEvent) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is ProviderLoginEvent.Variant1 -> output.json.encodeToJsonElement<ProviderLoginEventVariant1>(value.value)
-            is ProviderLoginEvent.Variant2 -> output.json.encodeToJsonElement<ProviderLoginEventVariant2>(value.value)
-            is ProviderLoginEvent.Variant3 -> output.json.encodeToJsonElement<ProviderLoginEventVariant3>(value.value)
-            is ProviderLoginEvent.Variant4 -> output.json.encodeToJsonElement<ProviderLoginEventVariant4>(value.value)
-        })
-    }
-}
-
-@Serializable
-data class ProviderLoginEventVariant1(
-    val `type`: String,
-    val `message`: String,
-    val `links`: List<ProviderLoginEventVariant1LinksItem>? = null,
-)
-
-@Serializable
-data class ProviderLoginEventVariant1LinksItem(
-    val `url`: String,
-    val `label`: String? = null,
-)
-
-@Serializable
-data class ProviderLoginEventVariant2(
-    val `type`: String,
-    val `url`: String,
-    val `instructions`: String? = null,
-)
-
-@Serializable
-data class ProviderLoginEventVariant3(
-    val `type`: String,
-    val `userCode`: String,
-    val `verificationUri`: String,
-    val `intervalSeconds`: Double? = null,
-    val `expiresInSeconds`: Double? = null,
-)
-
-@Serializable
-data class ProviderLoginEventVariant4(
-    val `type`: String,
-    val `message`: String,
-)
-
-@Serializable
-data class ProviderLoginMethod(
-    val `type`: String,
-    val `label`: String,
-    val `subscription`: Boolean,
-)
-
-@Serializable
-data class ProviderLoginSession(
-    val `id`: String,
-    val `provider`: String,
-    val `method`: String,
-    val `status`: String,
-    val `createdAt`: Double,
-    val `expiresAt`: Double,
-    val `prompt`: ProviderLoginSessionPrompt?,
-    val `events`: List<ProviderLoginEvent>,
-    val `failure`: ProviderLoginSessionFailure?,
-)
-
-@Serializable
-data class ProviderLoginSessionFailure(
-    val `code`: String,
-    val `message`: String,
-)
-
-@Serializable
-data class ProviderLoginSessionPrompt(
-    val `id`: String,
-    val `type`: String,
-    val `message`: String,
-    val `placeholder`: String? = null,
-    val `options`: List<ProviderLoginSessionPromptOptionsItem>? = null,
-)
-
-@Serializable
-data class ProviderLoginSessionPromptOptionsItem(
-    val `id`: String,
-    val `label`: String,
-    val `description`: String? = null,
 )
 
 @Serializable
@@ -2772,6 +1604,8 @@ data class PutProviderKeyRequest(
     val `value`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `reference`: OptionalField<PutProviderKeyRequestReference> = OptionalField.Absent,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `baseUrl`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -2816,71 +1650,162 @@ data class ReplyEvent(
     val `createdAt`: String,
     val `executionId`: String? = null,
     val `jobName`: String? = null,
-    val `groupId`: String? = null,
-    val `groupName`: String? = null,
     val `waitingFor`: String? = null,
 )
 
 @Serializable
-data class ReportVoiceLinesRequest(
-    val `lines`: List<ReportVoiceLinesRequestLinesItem>,
+data class RescueArtifact(
+    val `name`: String,
+    val `sha256`: String,
+    val `size`: Long,
 )
 
 @Serializable
-data class ReportVoiceLinesRequestLinesItem(
-    val `username`: String,
-    val `registered`: Boolean,
-    val `error`: String?,
-)
-
-@Serializable(with = RequestVoiceCallReportCodec::class)
-sealed class RequestVoiceCallReport {
-    data class Variant1(val value: RequestVoiceCallReportVariant1) : RequestVoiceCallReport()
-    data class Variant2(val value: RequestVoiceCallReportVariant2) : RequestVoiceCallReport()
-}
-object RequestVoiceCallReportCodec : KSerializer<RequestVoiceCallReport> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("RequestVoiceCallReport")
-    override fun deserialize(decoder: Decoder): RequestVoiceCallReport {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ringing\"") || element["outcome"] == Json.parseToJsonElement("\"answered\"") || element["outcome"] == Json.parseToJsonElement("\"unanswered\"") || element["outcome"] == Json.parseToJsonElement("\"busy\"") || element["outcome"] == Json.parseToJsonElement("\"failed\""))), (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ended\"")) && element["reason"] != null && (element["reason"] == Json.parseToJsonElement("\"hungUp\"") || element["reason"] == Json.parseToJsonElement("\"maxDuration\"") || element["reason"] == Json.parseToJsonElement("\"failed\"") || element["reason"] == Json.parseToJsonElement("\"stopping\""))))
-        require(matches.count { it } == 1) { "Expected exactly one RequestVoiceCallReport variant" }
-        return when {
-            (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ringing\"") || element["outcome"] == Json.parseToJsonElement("\"answered\"") || element["outcome"] == Json.parseToJsonElement("\"unanswered\"") || element["outcome"] == Json.parseToJsonElement("\"busy\"") || element["outcome"] == Json.parseToJsonElement("\"failed\""))) -> RequestVoiceCallReport.Variant1(input.json.decodeFromJsonElement<RequestVoiceCallReportVariant1>(element))
-            (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ended\"")) && element["reason"] != null && (element["reason"] == Json.parseToJsonElement("\"hungUp\"") || element["reason"] == Json.parseToJsonElement("\"maxDuration\"") || element["reason"] == Json.parseToJsonElement("\"failed\"") || element["reason"] == Json.parseToJsonElement("\"stopping\""))) -> RequestVoiceCallReport.Variant2(input.json.decodeFromJsonElement<RequestVoiceCallReportVariant2>(element))
-            else -> throw SerializationException("Unknown RequestVoiceCallReport variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: RequestVoiceCallReport) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is RequestVoiceCallReport.Variant1 -> output.json.encodeToJsonElement<RequestVoiceCallReportVariant1>(value.value)
-            is RequestVoiceCallReport.Variant2 -> output.json.encodeToJsonElement<RequestVoiceCallReportVariant2>(value.value)
-        })
-    }
-}
-
-@Serializable
-data class RequestVoiceCallReportVariant1(
-    val `outcome`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `error`: OptionalField<String> = OptionalField.Absent,
+data class RescueBot(
+    val `id`: String,
+    val `name`: String,
 )
 
 @Serializable
-data class RequestVoiceCallReportVariant2(
-    val `outcome`: String,
-    val `reason`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `error`: OptionalField<String> = OptionalField.Absent,
+data class RescueBots(
+    val `bots`: List<RescueBot>,
 )
 
 @Serializable
-data class ReviewResult(
-    val `executionId`: String,
-    val `agentId`: String,
+data class RescueCompletedTask(
+    val `id`: String,
+    val `gliaTaskId`: String,
+    val `saveState`: String,
+    val `savedAt`: String,
+    val `driver`: String,
+    val `execution`: String,
+)
+
+@Serializable
+data class RescueConnection(
+    val `id`: String,
+    val `label`: String,
+    val `issuedAt`: String,
+)
+
+@Serializable
+data class RescueConnectionStatus(
+    val `connected`: Boolean,
+    val `connectionId`: String?,
+    val `issuedAt`: String?,
+    val `connections`: List<RescueConnection>,
+)
+
+@Serializable
+data class RescueConnectionToken(
+    val `token`: String,
+    val `connectionId`: String,
+    val `issuedAt`: String,
+)
+
+@Serializable
+data class RescueContinuedInWorkspace(
+    val `id`: String,
+    val `gliaTaskId`: String,
+    val `execution`: String,
+    val `pendingExecution`: String?,
+    val `botId`: String,
+    val `driver`: String,
+    val `controlEpoch`: Long,
+)
+
+@Serializable
+data class RescueControlTaken(
+    val `id`: String,
+    val `driver`: String,
+    val `controlEpoch`: Long,
+)
+
+@Serializable
+data class RescueCreatedTask(
+    val `id`: String,
+    val `gliaTaskId`: String,
+    val `uploadToken`: String,
+    val `controlToken`: String,
+    val `driver`: String,
+    val `controlEpoch`: Double,
+    val `execution`: String,
+    val `saveState`: String,
+)
+
+@Serializable
+data class RescueDelegated(
+    val `id`: String,
+    val `driver`: String,
+    val `botId`: String,
+    val `controlEpoch`: Long,
+)
+
+@Serializable
+data class RescueEpochConflict(
+    val `error`: String,
+    val `driver`: String,
+    val `controlEpoch`: Long,
+)
+
+@Serializable
+data class RescueLiveTask(
+    val `connected`: Boolean,
+    val `driver`: String,
+    val `controlEpoch`: Long,
+    val `state`: JsonElement? = null,
+)
+
+@Serializable
+data class RescueRestoredTask(
+    val `id`: String,
+    val `gliaTaskId`: String,
+    val `execution`: String,
+    val `restoredAt`: String,
+)
+
+@Serializable
+data class RescueSandboxLost(
+    val `error`: String,
+)
+
+@Serializable
+data class RescueScopedConnection(
+    val `connectionId`: String,
+    val `status`: String,
+    val `issuedAt`: String,
+)
+
+@Serializable
+data class RescueTask(
+    val `id`: String,
+    val `connectionId`: String?,
+    val `gliaTaskId`: String,
+    val `title`: String?,
+    val `repo`: String,
+    val `branch`: String,
+    val `baseRev`: String,
+    val `cwd`: String,
+    val `sessionId`: String?,
+    val `worktree`: String?,
+    val `sandboxId`: String?,
+    val `taskState`: String,
+    val `saveState`: String,
+    val `execution`: String,
+    val `driver`: String,
+    val `botId`: String?,
+    val `botConversationId`: String?,
+    val `controlEpoch`: Long,
+    val `savedAt`: String?,
+    val `restoredAt`: String?,
     val `createdAt`: String,
-    val `changes`: List<LearnedChange>,
+    val `updatedAt`: String,
+    val `artifacts`: List<RescueArtifact>,
+)
+
+@Serializable
+data class RescueTasks(
+    val `tasks`: List<RescueTask>,
 )
 
 @Serializable
@@ -2997,14 +1922,6 @@ data class Schedule(
 )
 
 @Serializable
-data class SchedulePreview(
-    val `description`: String,
-    val `text`: String,
-    val `isProblem`: Boolean,
-    val `nextRunAt`: String?,
-)
-
-@Serializable
 data class ScheduleRun(
     val `admitted`: Boolean,
     val `result`: ScheduleRunResult? = null,
@@ -3084,16 +2001,6 @@ data class SecretStatus(
 )
 
 @Serializable
-data class SendGroupMessageRequest(
-    val `content`: String,
-    val `requestId`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `replyTo`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `files`: OptionalField<List<String>> = OptionalField.Absent,
-)
-
-@Serializable
 data class SendMessageRequest(
     val `content`: String,
     val `requestId`: String,
@@ -3103,13 +2010,6 @@ data class SendMessageRequest(
     val `files`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `timezone`: OptionalField<String> = OptionalField.Absent,
-)
-
-@Serializable
-data class SendSpokenMessageRequest(
-    val `callId`: String,
-    val `requestId`: String,
-    val `content`: String,
 )
 
 @Serializable
@@ -3189,60 +2089,9 @@ data class SignInGithubAppResponse(
 )
 
 @Serializable
-data class Skill(
-    val `id`: String,
-    val `name`: String,
-    val `instructions`: String,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-)
-
-@Serializable
-data class SkillCandidate(
-    val `path`: String,
-    val `name`: String,
-    val `description`: String,
-    val `status`: String,
-    val `problem`: String?,
-    val `skipped`: List<String>,
-    val `skillId`: String?,
-)
-
-@Serializable
-data class SkillCheck(
-    val `failed`: List<SkillCheckFailedItem>,
-)
-
-@Serializable
-data class SkillCheckFailedItem(
-    val `repository`: String,
-    val `branch`: String,
-    val `message`: String,
-)
-
-@Serializable
 data class SkillDocument(
     val `path`: String,
     val `content`: String,
-)
-
-@Serializable
-data class SkillListing(
-    val `repository`: String,
-    val `branch`: String,
-    val `commit`: String,
-    val `path`: String,
-    val `skills`: List<SkillCandidate>,
-    val `omitted`: Long,
-)
-
-@Serializable
-data class SkillOrigin(
-    val `repository`: String,
-    val `branch`: String,
-    val `path`: String,
-    val `commit`: String,
-    val `digest`: String,
 )
 
 @Serializable
@@ -3259,16 +2108,7 @@ data class SkillPackage(
     val `sourceExecutionId`: String?,
     val `useCount`: Long,
     val `lastUsedAt`: String?,
-    val `state`: String,
     val `pinned`: Boolean,
-    val `copiedFromSkillId`: String? = null,
-    val `origin`: SkillOrigin? = null,
-)
-
-@Serializable
-data class SkillUpdate(
-    val `commit`: String,
-    val `removed`: Boolean,
 )
 
 @Serializable(with = SnapshotEventPayloadCodec::class)
@@ -3376,15 +2216,12 @@ data class SnapshotEventPayloadMessagesItem(
     val `origin`: SnapshotEventPayloadMessagesItemOrigin? = null,
     val `communication`: SnapshotEventPayloadMessagesItemCommunication? = null,
     val `jobQuestion`: SnapshotEventPayloadMessagesItemJobQuestion? = null,
-    val `heldAction`: SnapshotEventPayloadMessagesItemHeldAction? = null,
-    val `call`: SnapshotEventPayloadMessagesItemCall? = null,
     val `files`: List<SnapshotEventPayloadMessagesItemFilesItem>? = null,
     val `toolCallId`: String? = null,
     val `toolName`: String? = null,
     val `isError`: Boolean? = null,
     val `toolDetails`: JsonElement? = null,
     val `presentation`: MessagePresentation? = null,
-    val `sources`: List<SnapshotEventPayloadMessagesItemSourcesItem>? = null,
     val additionalProperties: Map<String, JsonElement> = emptyMap(),
 )
 @Serializable
@@ -3404,60 +2241,26 @@ private data class SnapshotEventPayloadMessagesItemFields(
     val `origin`: SnapshotEventPayloadMessagesItemOrigin? = null,
     val `communication`: SnapshotEventPayloadMessagesItemCommunication? = null,
     val `jobQuestion`: SnapshotEventPayloadMessagesItemJobQuestion? = null,
-    val `heldAction`: SnapshotEventPayloadMessagesItemHeldAction? = null,
-    val `call`: SnapshotEventPayloadMessagesItemCall? = null,
     val `files`: List<SnapshotEventPayloadMessagesItemFilesItem>? = null,
     val `toolCallId`: String? = null,
     val `toolName`: String? = null,
     val `isError`: Boolean? = null,
     val `toolDetails`: JsonElement? = null,
     val `presentation`: MessagePresentation? = null,
-    val `sources`: List<SnapshotEventPayloadMessagesItemSourcesItem>? = null,
 )
 object SnapshotEventPayloadMessagesItemCodec : KSerializer<SnapshotEventPayloadMessagesItem> {
-    private val declared = setOf("id", "entryId", "requestId", "role", "content", "blocks", "stopReason", "timestamp", "kind", "replyTo", "replyPreview", "replyReferences", "origin", "communication", "jobQuestion", "heldAction", "call", "files", "toolCallId", "toolName", "isError", "toolDetails", "presentation", "sources")
+    private val declared = setOf("id", "entryId", "requestId", "role", "content", "blocks", "stopReason", "timestamp", "kind", "replyTo", "replyPreview", "replyReferences", "origin", "communication", "jobQuestion", "files", "toolCallId", "toolName", "isError", "toolDetails", "presentation")
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItem")
     override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItem {
         val input = decoder as JsonDecoder
         val element = input.decodeJsonElement().jsonObject
         val fields = input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemFields>(JsonObject(element.filterKeys { it in declared }))
         val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return SnapshotEventPayloadMessagesItem(fields.`id`, fields.`entryId`, fields.`requestId`, fields.`role`, fields.`content`, fields.`blocks`, fields.`stopReason`, fields.`timestamp`, fields.`kind`, fields.`replyTo`, fields.`replyPreview`, fields.`replyReferences`, fields.`origin`, fields.`communication`, fields.`jobQuestion`, fields.`heldAction`, fields.`call`, fields.`files`, fields.`toolCallId`, fields.`toolName`, fields.`isError`, fields.`toolDetails`, fields.`presentation`, fields.`sources`, additional)
+        return SnapshotEventPayloadMessagesItem(fields.`id`, fields.`entryId`, fields.`requestId`, fields.`role`, fields.`content`, fields.`blocks`, fields.`stopReason`, fields.`timestamp`, fields.`kind`, fields.`replyTo`, fields.`replyPreview`, fields.`replyReferences`, fields.`origin`, fields.`communication`, fields.`jobQuestion`, fields.`files`, fields.`toolCallId`, fields.`toolName`, fields.`isError`, fields.`toolDetails`, fields.`presentation`, additional)
     }
     override fun serialize(encoder: Encoder, value: SnapshotEventPayloadMessagesItem) {
         val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemFields(value.`id`, value.`entryId`, value.`requestId`, value.`role`, value.`content`, value.`blocks`, value.`stopReason`, value.`timestamp`, value.`kind`, value.`replyTo`, value.`replyPreview`, value.`replyReferences`, value.`origin`, value.`communication`, value.`jobQuestion`, value.`heldAction`, value.`call`, value.`files`, value.`toolCallId`, value.`toolName`, value.`isError`, value.`toolDetails`, value.`presentation`, value.`sources`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = SnapshotEventPayloadMessagesItemCallCodec::class)
-data class SnapshotEventPayloadMessagesItemCall(
-    val `callId`: String,
-    val `direction`: String,
-    val `callee`: String? = null,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class SnapshotEventPayloadMessagesItemCallFields(
-    val `callId`: String,
-    val `direction`: String,
-    val `callee`: String? = null,
-)
-object SnapshotEventPayloadMessagesItemCallCodec : KSerializer<SnapshotEventPayloadMessagesItemCall> {
-    private val declared = setOf("callId", "direction", "callee")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItemCall")
-    override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItemCall {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemCallFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return SnapshotEventPayloadMessagesItemCall(fields.`callId`, fields.`direction`, fields.`callee`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: SnapshotEventPayloadMessagesItemCall) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemCallFields(value.`callId`, value.`direction`, value.`callee`)).jsonObject
+        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemFields(value.`id`, value.`entryId`, value.`requestId`, value.`role`, value.`content`, value.`blocks`, value.`stopReason`, value.`timestamp`, value.`kind`, value.`replyTo`, value.`replyPreview`, value.`replyReferences`, value.`origin`, value.`communication`, value.`jobQuestion`, value.`files`, value.`toolCallId`, value.`toolName`, value.`isError`, value.`toolDetails`, value.`presentation`)).jsonObject
         val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
         output.encodeJsonElement(JsonObject(additional + fields))
     }
@@ -3587,35 +2390,6 @@ object SnapshotEventPayloadMessagesItemFilesItemVariant2Codec : KSerializer<Snap
     }
 }
 
-@Serializable(with = SnapshotEventPayloadMessagesItemHeldActionCodec::class)
-data class SnapshotEventPayloadMessagesItemHeldAction(
-    val `id`: String,
-    val `job`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class SnapshotEventPayloadMessagesItemHeldActionFields(
-    val `id`: String,
-    val `job`: String,
-)
-object SnapshotEventPayloadMessagesItemHeldActionCodec : KSerializer<SnapshotEventPayloadMessagesItemHeldAction> {
-    private val declared = setOf("id", "job")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItemHeldAction")
-    override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItemHeldAction {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemHeldActionFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return SnapshotEventPayloadMessagesItemHeldAction(fields.`id`, fields.`job`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: SnapshotEventPayloadMessagesItemHeldAction) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemHeldActionFields(value.`id`, value.`job`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
 @Serializable(with = SnapshotEventPayloadMessagesItemJobQuestionCodec::class)
 data class SnapshotEventPayloadMessagesItemJobQuestion(
     val `id`: String,
@@ -3719,19 +2493,17 @@ object SnapshotEventPayloadMessagesItemReplyReferencesItemCodec : KSerializer<Sn
 sealed class SnapshotEventPayloadMessagesItemReplyReferencesItemSurface {
     data class Variant1(val value: SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1) : SnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
     data class Variant2(val value: SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2) : SnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
-    data class Variant3(val value: SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3) : SnapshotEventPayloadMessagesItemReplyReferencesItemSurface()
 }
 object SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceCodec : KSerializer<SnapshotEventPayloadMessagesItemReplyReferencesItemSurface> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItemReplyReferencesItemSurface")
     override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItemReplyReferencesItemSurface {
         val input = decoder as JsonDecoder
         val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"text\"")), (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"tool-card\"") && element["toolCallId"] != null), (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"held-action\"") && element["actionId"] != null))
+        val matches = listOf((element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"text\"")), (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"tool-card\"") && element["toolCallId"] != null))
         require(matches.count { it } == 1) { "Expected exactly one SnapshotEventPayloadMessagesItemReplyReferencesItemSurface variant" }
         return when {
             (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"text\"")) -> SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant1(input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1>(element))
             (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"tool-card\"") && element["toolCallId"] != null) -> SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant2(input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2>(element))
-            (element is JsonObject && element["kind"] != null && element["kind"] == Json.parseToJsonElement("\"held-action\"") && element["actionId"] != null) -> SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant3(input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3>(element))
             else -> throw SerializationException("Unknown SnapshotEventPayloadMessagesItemReplyReferencesItemSurface variant")
         }
     }
@@ -3740,7 +2512,6 @@ object SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceCodec : KSerial
         output.encodeJsonElement(when (value) {
             is SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant1 -> output.json.encodeToJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant1>(value.value)
             is SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant2 -> output.json.encodeToJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2>(value.value)
-            is SnapshotEventPayloadMessagesItemReplyReferencesItemSurface.Variant3 -> output.json.encodeToJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3>(value.value)
         })
     }
 }
@@ -3801,83 +2572,34 @@ object SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant2Codec :
     }
 }
 
-@Serializable(with = SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Codec::class)
-data class SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3(
-    val `kind`: String,
-    val `actionId`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields(
-    val `kind`: String,
-    val `actionId`: String,
-)
-object SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Codec : KSerializer<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3> {
-    private val declared = setOf("kind", "actionId")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3")
-    override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3 {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3(fields.`kind`, fields.`actionId`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemReplyReferencesItemSurfaceVariant3Fields(value.`kind`, value.`actionId`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable(with = SnapshotEventPayloadMessagesItemSourcesItemCodec::class)
-data class SnapshotEventPayloadMessagesItemSourcesItem(
-    val `url`: String,
-    val `title`: String,
-    val additionalProperties: Map<String, JsonElement> = emptyMap(),
-)
-@Serializable
-private data class SnapshotEventPayloadMessagesItemSourcesItemFields(
-    val `url`: String,
-    val `title`: String,
-)
-object SnapshotEventPayloadMessagesItemSourcesItemCodec : KSerializer<SnapshotEventPayloadMessagesItemSourcesItem> {
-    private val declared = setOf("url", "title")
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("SnapshotEventPayloadMessagesItemSourcesItem")
-    override fun deserialize(decoder: Decoder): SnapshotEventPayloadMessagesItemSourcesItem {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement().jsonObject
-        val fields = input.json.decodeFromJsonElement<SnapshotEventPayloadMessagesItemSourcesItemFields>(JsonObject(element.filterKeys { it in declared }))
-        val additional = element.filterKeys { it !in declared }.mapValues { input.json.decodeFromJsonElement<JsonElement>(it.value) }
-        return SnapshotEventPayloadMessagesItemSourcesItem(fields.`url`, fields.`title`, additional)
-    }
-    override fun serialize(encoder: Encoder, value: SnapshotEventPayloadMessagesItemSourcesItem) {
-        val output = encoder as JsonEncoder
-        val fields = output.json.encodeToJsonElement(SnapshotEventPayloadMessagesItemSourcesItemFields(value.`url`, value.`title`)).jsonObject
-        val additional = value.additionalProperties.mapValues { output.json.encodeToJsonElement<JsonElement>(it.value) }
-        output.encodeJsonElement(JsonObject(additional + fields))
-    }
-}
-
-@Serializable
-data class SpokenExecution(
-    val `execution`: Execution,
-    val `reply`: List<String>?,
-    val `hangUp`: Boolean,
-)
-
 @Serializable
 data class StartMcpOAuthRequest(
     val `redirectUri`: String,
 )
 
 @Serializable
-data class StartProviderLoginRequest(
-    val `method`: String,
+data class StartSomaOAuthRequest(
+    val `baseUrl`: String,
 )
 
 @Serializable
-class StartVoiceCallRequest
+data class StartSomaOAuthResponse(
+    val `id`: String,
+    val `userCode`: String,
+    val `verificationUri`: String,
+    val `expiresAt`: Double,
+    val `interval`: Double,
+)
+
+@Serializable
+data class TakeControlRescueTaskByGliaTaskIdRequest(
+    val `expectedEpoch`: Long,
+)
+
+@Serializable
+data class TakeControlRescueTaskRequest(
+    val `expectedEpoch`: Long,
+)
 
 @Serializable(with = TranscriptBlockCodec::class)
 sealed class TranscriptBlock {
@@ -3935,22 +2657,12 @@ data class TranscriptMessage(
     val `origin`: MessageOrigin? = null,
     val `communication`: BotCommunication? = null,
     val `jobQuestion`: TranscriptMessageJobQuestion? = null,
-    val `heldAction`: TranscriptMessageHeldAction? = null,
-    val `call`: TranscriptMessageCall? = null,
     val `files`: List<TranscriptMessageFilesItem>? = null,
     val `toolCallId`: String? = null,
     val `toolName`: String? = null,
     val `isError`: Boolean? = null,
     val `toolDetails`: JsonElement? = null,
     val `presentation`: MessagePresentation? = null,
-    val `sources`: List<TranscriptMessageSourcesItem>? = null,
-)
-
-@Serializable
-data class TranscriptMessageCall(
-    val `callId`: String,
-    val `direction`: String,
-    val `callee`: String? = null,
 )
 
 @Serializable(with = TranscriptMessageFilesItemCodec::class)
@@ -3993,12 +2705,6 @@ data class TranscriptMessageFilesItemVariant2(
 )
 
 @Serializable
-data class TranscriptMessageHeldAction(
-    val `id`: String,
-    val `job`: String,
-)
-
-@Serializable
 data class TranscriptMessageJobQuestion(
     val `id`: String,
     val `kind`: String,
@@ -4017,19 +2723,17 @@ data class TranscriptMessageReplyReferencesItem(
 sealed class TranscriptMessageReplyReferencesItemSurface {
     data class Variant1(val value: TranscriptMessageReplyReferencesItemSurfaceVariant1) : TranscriptMessageReplyReferencesItemSurface()
     data class Variant2(val value: TranscriptMessageReplyReferencesItemSurfaceVariant2) : TranscriptMessageReplyReferencesItemSurface()
-    data class Variant3(val value: TranscriptMessageReplyReferencesItemSurfaceVariant3) : TranscriptMessageReplyReferencesItemSurface()
 }
 object TranscriptMessageReplyReferencesItemSurfaceCodec : KSerializer<TranscriptMessageReplyReferencesItemSurface> {
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("TranscriptMessageReplyReferencesItemSurface")
     override fun deserialize(decoder: Decoder): TranscriptMessageReplyReferencesItemSurface {
         val input = decoder as JsonDecoder
         val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"text\""))), (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"tool-card\"")) && element["toolCallId"] != null), (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"held-action\"")) && element["actionId"] != null))
+        val matches = listOf((element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"text\""))), (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"tool-card\"")) && element["toolCallId"] != null))
         require(matches.count { it } == 1) { "Expected exactly one TranscriptMessageReplyReferencesItemSurface variant" }
         return when {
             (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"text\""))) -> TranscriptMessageReplyReferencesItemSurface.Variant1(input.json.decodeFromJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant1>(element))
             (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"tool-card\"")) && element["toolCallId"] != null) -> TranscriptMessageReplyReferencesItemSurface.Variant2(input.json.decodeFromJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant2>(element))
-            (element is JsonObject && element["kind"] != null && (element["kind"] == Json.parseToJsonElement("\"held-action\"")) && element["actionId"] != null) -> TranscriptMessageReplyReferencesItemSurface.Variant3(input.json.decodeFromJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant3>(element))
             else -> throw SerializationException("Unknown TranscriptMessageReplyReferencesItemSurface variant")
         }
     }
@@ -4038,7 +2742,6 @@ object TranscriptMessageReplyReferencesItemSurfaceCodec : KSerializer<Transcript
         output.encodeJsonElement(when (value) {
             is TranscriptMessageReplyReferencesItemSurface.Variant1 -> output.json.encodeToJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant1>(value.value)
             is TranscriptMessageReplyReferencesItemSurface.Variant2 -> output.json.encodeToJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant2>(value.value)
-            is TranscriptMessageReplyReferencesItemSurface.Variant3 -> output.json.encodeToJsonElement<TranscriptMessageReplyReferencesItemSurfaceVariant3>(value.value)
         })
     }
 }
@@ -4052,18 +2755,6 @@ data class TranscriptMessageReplyReferencesItemSurfaceVariant1(
 data class TranscriptMessageReplyReferencesItemSurfaceVariant2(
     val `kind`: String,
     val `toolCallId`: String,
-)
-
-@Serializable
-data class TranscriptMessageReplyReferencesItemSurfaceVariant3(
-    val `kind`: String,
-    val `actionId`: String,
-)
-
-@Serializable
-data class TranscriptMessageSourcesItem(
-    val `url`: String,
-    val `title`: String,
 )
 
 @Serializable
@@ -4095,7 +2786,13 @@ data class TranscriptToolCallBlock(
 )
 
 @Serializable
-data class UpdateAgentMemoryRequest(
+data class UpdateAgentFolderRequest(
+    val `files`: List<UpdateAgentFolderRequestFilesItem>,
+)
+
+@Serializable
+data class UpdateAgentFolderRequestFilesItem(
+    val `path`: String,
     val `content`: String,
 )
 
@@ -4110,21 +2807,15 @@ data class UpdateAgentRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `instructions`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `memory`: OptionalField<String> = OptionalField.Absent,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `provider`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `model`: OptionalField<String> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `webSearchProvider`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `tools`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skills`: OptionalField<List<UpdateAgentRequestSkillsItem>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedSkills`: OptionalField<List<String>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sharedMemory`: OptionalField<Boolean> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `mcpServers`: OptionalField<List<String>> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
@@ -4132,11 +2823,9 @@ data class UpdateAgentRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `inference`: OptionalField<UpdateAgentRequestInference> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `review`: OptionalField<UpdateAgentRequestReview> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `reviewModel`: OptionalField<UpdateAgentRequestReviewModel?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `desktopModel`: OptionalField<UpdateAgentRequestDesktopModel?> = OptionalField.Absent,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `expectedProfileRevision`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -4144,6 +2833,8 @@ data class UpdateAgentRequestAvatar(
     val `definition`: UpdateAgentRequestAvatarDefinition,
     val `color`: String,
     val `eyeColor`: String,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val `material`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -4185,49 +2876,9 @@ data class UpdateAgentRequestInference(
 )
 
 @Serializable
-data class UpdateAgentRequestReview(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `skillThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `memoryThreshold`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `maxInputTokens`: OptionalField<Long> = OptionalField.Absent,
-)
-
-@Serializable
-data class UpdateAgentRequestReviewModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class UpdateAgentRequestSkillsItem(
-    val `name`: String,
-    val `instructions`: String,
-)
-
-@Serializable
 data class UpdateAgentSkillRequest(
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `name`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `description`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `instructions`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `documents`: OptionalField<List<UpdateAgentSkillRequestDocumentsItem>> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `state`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `pinned`: OptionalField<Boolean> = OptionalField.Absent,
-)
-
-@Serializable
-data class UpdateAgentSkillRequestDocumentsItem(
-    val `path`: String,
-    val `content`: String,
 )
 
 @Serializable
@@ -4241,25 +2892,6 @@ data class UpdateEventRelayResponse(
     val `tokenConfigured`: Boolean,
     val `status`: String,
     val `error`: String?,
-)
-
-@Serializable
-data class UpdateGroupChatRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `name`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `memberIds`: OptionalField<List<String>> = OptionalField.Absent,
-)
-
-@Serializable
-data class UpdateJudgeModelRequest(
-    val `judgeModel`: UpdateJudgeModelRequestJudgeModel?,
-)
-
-@Serializable
-data class UpdateJudgeModelRequestJudgeModel(
-    val `provider`: String,
-    val `model`: String,
 )
 
 @Serializable
@@ -4353,30 +2985,7 @@ data class UpdateMessageGatewayResponseConfigAliasesItem(
 
 @Serializable
 data class UpdateScheduleRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `agentId`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `name`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `kind`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `prompt`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `command`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `timeoutSeconds`: OptionalField<Long> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `notify`: OptionalField<Boolean> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `cron`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `timezone`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `runAt`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `eventSourceId`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `enabled`: OptionalField<Boolean> = OptionalField.Absent,
+    val `enabled`: Boolean,
 )
 
 @Serializable
@@ -4391,100 +3000,6 @@ data class UpdateServerSettingsRequest(
     val `codingImage`: OptionalField<String?> = OptionalField.Absent,
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val `questionGraceMinutes`: OptionalField<Long> = OptionalField.Absent,
-)
-
-@Serializable
-data class UpdateSharedMemoryRequest(
-    val `content`: String,
-)
-
-@Serializable
-data class UpdateSkillRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `name`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `description`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `instructions`: OptionalField<String> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `documents`: OptionalField<List<UpdateSkillRequestDocumentsItem>> = OptionalField.Absent,
-)
-
-@Serializable
-data class UpdateSkillRequestDocumentsItem(
-    val `path`: String,
-    val `content`: String,
-)
-
-@Serializable
-data class UpdateVisionModelRequest(
-    val `visionModel`: UpdateVisionModelRequestVisionModel?,
-)
-
-@Serializable
-data class UpdateVisionModelRequestVisionModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class UpdateVoiceGatewayRequest(
-    val `enabled`: Boolean,
-    val `ownerNumbers`: List<String>,
-    val `lines`: List<UpdateVoiceGatewayRequestLinesItem>,
-)
-
-@Serializable
-data class UpdateVoiceGatewayRequestLinesItem(
-    val `username`: String,
-    val `botId`: String,
-    val `displayName`: String?,
-    val `callsOwner`: Boolean,
-    val `callsOthers`: Boolean,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponse(
-    val `config`: UpdateVoiceGatewayResponseConfig,
-    val `token`: UpdateVoiceGatewayResponseToken?,
-    val `status`: String,
-    val `connectedAt`: String?,
-    val `lines`: List<UpdateVoiceGatewayResponseLinesItem>,
-    val `unavailableLines`: List<UpdateVoiceGatewayResponseUnavailableLinesItem>,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponseConfig(
-    val `enabled`: Boolean,
-    val `ownerNumbers`: List<String>,
-    val `lines`: List<UpdateVoiceGatewayResponseConfigLinesItem>,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponseConfigLinesItem(
-    val `username`: String,
-    val `botId`: String,
-    val `displayName`: String?,
-    val `callsOwner`: Boolean,
-    val `callsOthers`: Boolean,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponseLinesItem(
-    val `username`: String,
-    val `registered`: Boolean,
-    val `error`: String?,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponseToken(
-    val `issuedAt`: String,
-)
-
-@Serializable
-data class UpdateVoiceGatewayResponseUnavailableLinesItem(
-    val `username`: String,
-    val `reason`: String,
 )
 
 @Serializable
@@ -4505,93 +3020,22 @@ data class UploadFile(
 )
 
 @Serializable
-data class VisionChoice(
+data class Usage(
+    val `models`: List<UsageModelsItem>,
+    val `tools`: List<UsageToolsItem>,
+)
+
+@Serializable
+data class UsageModelsItem(
     val `provider`: String,
     val `model`: String,
+    val `tokens`: Double,
+    val `cost`: Double,
+)
+
+@Serializable
+data class UsageToolsItem(
     val `name`: String,
+    val `tokens`: Double,
+    val `cost`: Double,
 )
-
-@Serializable
-data class VisionModel(
-    val `visionModel`: VisionModelVisionModel?,
-    val `choices`: List<VisionChoice>,
-)
-
-@Serializable
-data class VisionModelVisionModel(
-    val `provider`: String,
-    val `model`: String,
-)
-
-@Serializable
-data class VoiceCallCancelEvent(
-    val `callId`: String,
-)
-
-@Serializable
-data class VoiceCallEvent(
-    val `callId`: String,
-    val `username`: String,
-    val `to`: String,
-    val `greeting`: String,
-    val `party`: String? = null,
-)
-
-@Serializable(with = VoiceCallReportCodec::class)
-sealed class VoiceCallReport {
-    data class Variant1(val value: VoiceCallReportVariant1) : VoiceCallReport()
-    data class Variant2(val value: VoiceCallReportVariant2) : VoiceCallReport()
-}
-object VoiceCallReportCodec : KSerializer<VoiceCallReport> {
-    override val descriptor: SerialDescriptor = buildClassSerialDescriptor("VoiceCallReport")
-    override fun deserialize(decoder: Decoder): VoiceCallReport {
-        val input = decoder as JsonDecoder
-        val element = input.decodeJsonElement()
-        val matches = listOf((element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ringing\"") || element["outcome"] == Json.parseToJsonElement("\"answered\"") || element["outcome"] == Json.parseToJsonElement("\"unanswered\"") || element["outcome"] == Json.parseToJsonElement("\"busy\"") || element["outcome"] == Json.parseToJsonElement("\"failed\""))), (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ended\"")) && element["reason"] != null && (element["reason"] == Json.parseToJsonElement("\"hungUp\"") || element["reason"] == Json.parseToJsonElement("\"maxDuration\"") || element["reason"] == Json.parseToJsonElement("\"failed\"") || element["reason"] == Json.parseToJsonElement("\"stopping\""))))
-        require(matches.count { it } == 1) { "Expected exactly one VoiceCallReport variant" }
-        return when {
-            (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ringing\"") || element["outcome"] == Json.parseToJsonElement("\"answered\"") || element["outcome"] == Json.parseToJsonElement("\"unanswered\"") || element["outcome"] == Json.parseToJsonElement("\"busy\"") || element["outcome"] == Json.parseToJsonElement("\"failed\""))) -> VoiceCallReport.Variant1(input.json.decodeFromJsonElement<VoiceCallReportVariant1>(element))
-            (element is JsonObject && element["outcome"] != null && (element["outcome"] == Json.parseToJsonElement("\"ended\"")) && element["reason"] != null && (element["reason"] == Json.parseToJsonElement("\"hungUp\"") || element["reason"] == Json.parseToJsonElement("\"maxDuration\"") || element["reason"] == Json.parseToJsonElement("\"failed\"") || element["reason"] == Json.parseToJsonElement("\"stopping\""))) -> VoiceCallReport.Variant2(input.json.decodeFromJsonElement<VoiceCallReportVariant2>(element))
-            else -> throw SerializationException("Unknown VoiceCallReport variant")
-        }
-    }
-    override fun serialize(encoder: Encoder, value: VoiceCallReport) {
-        val output = encoder as JsonEncoder
-        output.encodeJsonElement(when (value) {
-            is VoiceCallReport.Variant1 -> output.json.encodeToJsonElement<VoiceCallReportVariant1>(value.value)
-            is VoiceCallReport.Variant2 -> output.json.encodeToJsonElement<VoiceCallReportVariant2>(value.value)
-        })
-    }
-}
-
-@Serializable
-data class VoiceCallReportVariant1(
-    val `outcome`: String,
-    val `error`: String? = null,
-)
-
-@Serializable
-data class VoiceCallReportVariant2(
-    val `outcome`: String,
-    val `reason`: String,
-    val `error`: String? = null,
-)
-
-@Serializable
-data class VoiceGatewayConfigEvent(
-    val `enabled`: Boolean,
-    val `ownerNumbers`: List<String>,
-    val `lines`: List<VoiceGatewayConfigEventLinesItem>,
-)
-
-@Serializable
-data class VoiceGatewayConfigEventLinesItem(
-    val `username`: String,
-    val `botId`: String,
-    val `botName`: String,
-    val `displayName`: String,
-    val `callsOwner`: Boolean,
-)
-
-@Serializable
-class VoiceGatewayReplacedEvent

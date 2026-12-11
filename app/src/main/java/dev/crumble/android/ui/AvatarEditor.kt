@@ -53,7 +53,7 @@ private const val GALLERY_COLUMNS = 4
 /** Geometry imports use the library validator; colors are separate from the portable definition. */
 internal fun importAvatar(json: String, current: BotAvatarDefinition): Result<BotAvatarDefinition> =
     when (val result = validateAvatar(json)) {
-        is ValidationResult.Valid -> Result.success(result.value.withColors(current.color, current.eyeColor))
+        is ValidationResult.Valid -> Result.success(result.value.withColors(current.color, current.eyeColor).copy(material = current.material))
         is ValidationResult.Invalid -> Result.failure(IllegalArgumentException(result.errors.joinToString("\n")))
     }
 
@@ -148,7 +148,7 @@ fun AvatarEditor(value: BotAvatarDefinition, onChange: (BotAvatarDefinition) -> 
                             val picked = shape.id == value.definition.id
                             Surface(
                                 modifier = Modifier.weight(1f).clickable(enabled = enabled) {
-                                    onChange(shape.withColors(value.color, value.eyeColor))
+                                    onChange(shape.withColors(value.color, value.eyeColor).copy(material = value.material))
                                     error = ""
                                     status = ""
                                 },

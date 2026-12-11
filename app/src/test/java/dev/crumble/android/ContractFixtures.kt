@@ -1,6 +1,5 @@
 package dev.crumble.android
 
-import dev.crumble.android.generated.SchedulePreview
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.ChatSnapshot
 import dev.crumble.android.model.CrumbleJson
@@ -15,10 +14,11 @@ private val avatarFixture = buildJsonObject {
     put("color", "#38bdf8"); put("eyeColor", "#151515")
 }
 
-internal fun agentFixture(id: String, name: String = "Atlas", enabled: Boolean = true, lastMessage: String? = null): String =
+internal fun agentFixture(id: String, name: String = "Atlas", enabled: Boolean = true, lastMessage: String? = null, memory: String = "", profileRevision: String = "a".repeat(64)): String =
     buildJsonObject {
-        put("id", id); put("name", name); put("enabled", enabled)
+        put("id", id); put("name", name); put("enabled", enabled); put("status", "idle")
         put("avatar", avatarFixture); put("description", ""); put("instructions", "")
+        put("memory", memory); put("profileRevision", profileRevision)
         put("provider", "openai"); put("model", "model")
         for (key in listOf("tools", "skills", "mcpServers", "delegates")) put(key, JsonArray(emptyList()))
         put("createdAt", "2026-10-18T10:00:00Z"); put("updatedAt", "2026-10-18T10:00:00Z")
@@ -67,7 +67,3 @@ internal fun snapshotFixture(snapshot: ChatSnapshot): String =
     }.toString()
 
 internal const val executionFixture = """{"id":"e1","agentId":"a1","conversationId":"chat","scheduleId":null,"submissionId":null,"requestId":"req","status":"pending","prompt":"","error":null,"createdAt":"2026-10-18T10:00:00Z","updatedAt":"2026-10-18T10:00:00Z"}"""
-
-internal fun AppModel.allowTaskSave() {
-    acceptSchedulePreview(client!!, taskDraft!!, SchedulePreview("", "Ready", false, null))
-}

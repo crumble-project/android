@@ -81,27 +81,28 @@ class ConnectionSafetyTests {
         }
 
     @Test
-    fun dismissingSettingsDropsTypedSecrets() = runTest {
-        val model = modelWith(SafetyTransport(), backgroundScope)
+    fun dismissingSettingsCancelsPendingSignIn() = runTest {
+        val transport = SafetyTransport()
+        val model = modelWith(transport, backgroundScope)
+        model.serverURL = BASE
         model.navigate(Route.General)
-        model.password = "typed"
-        model.inviteCode = "invite"
-
+        val state = authQuery(model.beginSignIn()!!).getValue("state")
+        assertTrue(model.savingConnection)
         model.navigate(Route.General.parent)
-
-        assertEquals("", model.password)
-        assertEquals("", model.inviteCode)
+        model.handleSignInCallback("ng.crumbli.android:/auth/callback?code=x&state=$state")
+        runCurrent()
+        assertFalse(model.savingConnection)
+        assertEquals(0, transport.sent("POST /api/auth/native/exchange"))
     }
 
     @Test
     fun aConnectionThatFailsAfterDismissalLeavesNoSecretBehind() = runTest {
         val transport = SafetyTransport()
-        val gate = transport.hold("POST /api/auth/sign-in/email")
+        val gate = transport.hold("POST /api/auth/native/exchange")
         val model = modelWith(transport, backgroundScope)
         model.serverURL = BASE
         model.email = "me@example.com"
-        model.password = "typed"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
 
         model.navigate(Route.General)
@@ -109,9 +110,9 @@ class ConnectionSafetyTests {
         gate.complete(Unit)
         runCurrent()
 
-        assertEquals("", model.password)
         assertFalse(model.savingConnection)
-        assertTrue(model.errorText.isNotEmpty())
+        assertEquals("session", model.client?.token)
+        assertEquals("", model.errorText)
     }
 
     @Test
@@ -217,7 +218,7 @@ class ConnectionSafetyTests {
     fun sessionResetRunsOnSignOutAndReconnect() = runTest {
         val transport = SafetyTransport()
         transport.responses["POST /api/auth/sign-out"] = 200 to "{}"
-        transport.responses["POST /api/auth/sign-in/email"] = 200 to """{"token":"next"}"""
+        transport.responses["POST /api/auth/native/exchange"] = 200 to """{"token":"next"}"""
         transport.responses["GET /v1/agents"] = 200 to "[]"
         var resets = 0
         val model = AppModel(
@@ -228,14 +229,24 @@ class ConnectionSafetyTests {
         )
         model.serverURL = BASE
         model.email = "me@example.com"
-        model.password = "typed"
-        model.saveSettings()
+        model.completeSignIn()
         runCurrent()
         assertEquals(1, resets)
 
         model.signOut()
         runCurrent()
         assertEquals(2, resets)
+    }
+
+    @Test
+    fun browserCallbackFilterIsLimitedToTheHostlessCallback() {
+        val manifest = xml("src/main/AndroidManifest.xml").documentElement
+        val data = manifest.getElementsByTagName("data")
+        val callback = (0 until data.length).map { data.item(it) as Element }
+            .single { it.getAttribute("android:scheme") == "ng.crumbli.android" }
+        // Scheme-specific matching works without a host; Android ignores path matching without one.
+        assertEquals("/auth/callback?", callback.getAttribute("android:sspPrefix"))
+        assertFalse(callback.hasAttribute("android:host"))
     }
 
     @Test

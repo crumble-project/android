@@ -40,6 +40,26 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReplyAttentionTests {
     @Test
+    fun retiredHeldDecisionsDoNotBecomeVisibleDecisionCards() = runTest {
+        val message = CrumbleJson.decodeFromString<Message>(
+            """{"id":"old","role":"event","content":"An old action","heldAction":{"id":"held-1"}}""",
+        )
+        val model = AppModel(scope = backgroundScope, loadCredentials = false)
+        assertEquals("An old action", message.text)
+        assertFalse(model.replyCardReady(message))
+    }
+
+    @Test
+    fun retiredCallRequestsDoNotBecomeVisibleDecisionCards() = runTest {
+        val message = CrumbleJson.decodeFromString<Message>(
+            """{"id":"old","role":"toolResult","content":"An old call","callRequest":{"id":"call-1","callee":"Ada"}}""",
+        )
+        val model = AppModel(scope = backgroundScope, loadCredentials = false)
+        assertEquals("An old call", message.text)
+        assertFalse(model.replyCardReady(message))
+    }
+
+    @Test
     fun foregroundChangesReevaluateVisibleReplySurfaces() = runTest {
         val model = AppModel(scope = backgroundScope, loadCredentials = false)
         val observed = mutableListOf<Boolean>()
@@ -68,12 +88,10 @@ class ReplyAttentionTests {
 
     @Test
     fun onlyExactSurfaceIdentityAndVisibleReadyContentCounts() {
-        val message = CrumbleJson.decodeFromString<Message>("""{"id":"m1","role":"assistant","content":"Answer","replyReferences":[{"eventId":"text","surface":{"kind":"text"}},{"eventId":"tool","surface":{"kind":"tool-card","toolCallId":"t1"}},{"eventId":"held","surface":{"kind":"held-action","actionId":"a1"}}]}""")
+        val message = CrumbleJson.decodeFromString<Message>("""{"id":"m1","role":"assistant","content":"Answer","replyReferences":[{"eventId":"text","surface":{"kind":"text"}},{"eventId":"tool","surface":{"kind":"tool-card","toolCallId":"t1"}}]}""")
         assertEquals(listOf("text"), message.attentionEventIDs(DisplayedReplySurface.Text))
         assertEquals(listOf("tool"), message.attentionEventIDs(DisplayedReplySurface.ToolCard("t1")))
-        assertEquals(listOf("held"), message.attentionEventIDs(DisplayedReplySurface.HeldAction("a1")))
         assertTrue(message.attentionEventIDs(DisplayedReplySurface.ToolCard("another")).isEmpty())
-        assertTrue(message.attentionEventIDs(DisplayedReplySurface.HeldAction("another")).isEmpty())
         val viewport = Rect(0f, 100f, 300f, 400f)
         val content = Rect(10f, 150f, 200f, 200f)
         assertTrue(replySurfaceVisible(true, content, viewport))

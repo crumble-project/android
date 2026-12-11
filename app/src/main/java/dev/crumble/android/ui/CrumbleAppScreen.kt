@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import dev.crumble.android.model.botListLine
 import dev.crumble.android.model.preview
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.union
@@ -97,7 +96,7 @@ import dev.crumble.android.model.nilIfEmpty
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CrumbleAppScreen(model: AppModel) {
-    val inChat = model.route is Route.AgentChat || model.route is Route.GroupChat
+    val inChat = model.route is Route.AgentChat
 
     Scaffold(
         containerColor = pageColor,
@@ -124,7 +123,6 @@ fun CrumbleAppScreen(model: AppModel) {
                     ),
             ) {
                 when (val currentRoute = model.route) {
-                    is Route.GroupChat -> GroupChatView(model = model)
                     null -> HomeView(model = model)
                     is Route.AgentChat -> {
                         val agent = model.selectedAgent
@@ -158,26 +156,8 @@ fun CrumbleAppScreen(model: AppModel) {
     model.memoryDraft?.let { draft ->
         MemoryFormDialog(model = model, draft = draft)
     }
-    model.taskDraft?.let { draft ->
-        TaskFormDialog(model = model, draft = draft)
-    }
     model.eventSourceDraft?.let { draft ->
         EventSourceDialog(model = model, draft = draft)
-    }
-    model.skillDraft?.let { draft ->
-        SkillFormDialog(model = model, draft = draft)
-    }
-    model.groupDraft?.let { draft ->
-        GroupFormDialog(model = model, draft = draft)
-    }
-    model.skillInstall?.let { form ->
-        InstallSkillsDialog(model = model, form = form)
-    }
-    model.installedSkill?.let { view ->
-        InstalledSkillDialog(model = model, view = view)
-    }
-    model.skillUpdate?.let { view ->
-        SkillUpdateDialog(model = model, view = view)
     }
     model.credentialForm?.let { form ->
         CredentialFormDialog(model = model, form = form)
@@ -199,9 +179,6 @@ fun CrumbleAppScreen(model: AppModel) {
     }
     model.jobPanel?.let { panel ->
         JobPanelDialog(model = model, panel = panel)
-    }
-    model.callTranscript?.let { transcript ->
-        CallDialog(model = model, transcript = transcript)
     }
     model.botDesktop?.let { desktop ->
         BotDesktopDialog(model = model, desktop = desktop)
@@ -271,8 +248,6 @@ private fun CrumbleTopBar(model: AppModel) {
                         }
                     }
                 }
-            } else if (currentRoute is Route.GroupChat) {
-                GroupTitle(model = model, groupID = currentRoute.id)
             } else {
                 Text(currentRoute?.title ?: "Crumble")
             }
@@ -291,7 +266,7 @@ private fun CrumbleTopBar(model: AppModel) {
                     }
                 }
                 is Route.AgentChat -> {
-                    if (model.jobs.isNotEmpty() || selectedAgent?.tools.orEmpty().any { it == "coding" || it == "desktop" }) {
+                    if (model.jobsAvailable) {
                         IconButton(onClick = { model.openJobList() }) {
                             Icon(Icons.Default.Build, contentDescription = "Jobs")
                         }
@@ -301,16 +276,8 @@ private fun CrumbleTopBar(model: AppModel) {
                         item("Bot settings") { model.openEditor() }
                     }
                 }
-                is Route.GroupChat -> {
-                    ChatMenu {
-                        item("Group settings") { model.openGroupEditor(currentRoute.id) }
-                    }
-                }
-                Route.Settings, Route.General, Route.NewChat, Route.NewGroup -> Unit
+                Route.Settings, Route.General, Route.NewChat -> Unit
                 Route.Memory -> {
-                    IconButton(onClick = { model.openMemoryForm("", agentID = model.memoryScope?.takeIf { it != SKILLS_SHARED }) }) {
-                        Icon(Icons.Default.Add, contentDescription = "New Shared Memory")
-                    }
                     IconButton(onClick = { model.openChanges() }) {
                         Icon(Icons.Default.History, contentDescription = "Change history")
                     }
@@ -319,9 +286,6 @@ private fun CrumbleTopBar(model: AppModel) {
                     }
                 }
                 Route.Skills -> {
-                    IconButton(onClick = { model.openSkillForm("") }) {
-                        Icon(Icons.Default.Add, contentDescription = "New Shared Skill")
-                    }
                     IconButton(onClick = { model.openChanges() }) {
                         Icon(Icons.Default.History, contentDescription = "Change history")
                     }
@@ -330,12 +294,6 @@ private fun CrumbleTopBar(model: AppModel) {
                     }
                 }
                 Route.Tasks -> {
-                    IconButton(
-                        onClick = { model.openTaskForm("") },
-                        enabled = model.agents.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "New Task")
-                    }
                     IconButton(onClick = { model.openPanel(Route.Tasks) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
@@ -362,14 +320,12 @@ fun routeIcon(route: Route): ImageVector = when (route) {
     Route.General -> Icons.Default.Tune
     Route.Account -> Icons.Default.Person
     Route.NewChat -> Icons.Default.Add
-    Route.NewGroup -> Icons.Default.GroupAdd
-    is Route.AgentChat, is Route.GroupChat -> Icons.AutoMirrored.Filled.Message
+    is Route.AgentChat -> Icons.AutoMirrored.Filled.Message
 }
 
 @Composable
 fun ConnectionStatus(model: AppModel) {
     val (status, color) = when {
-        model.liveStatus.isNotEmpty() -> model.liveStatus to MaterialTheme.colorScheme.error
         model.loading -> "Syncing…" to MaterialTheme.colorScheme.onSurfaceVariant
         else -> "Connected" to Color(0xFF16A34A)
     }
@@ -450,9 +406,7 @@ fun ErrorBanner(
 ) {
     val noSheetOpen = model.agentDraft == null &&
         model.memoryDraft == null &&
-        model.taskDraft == null &&
         model.skillDraft == null &&
-        model.groupDraft == null &&
         model.route != Route.General
 
     AnimatedVisibility(

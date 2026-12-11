@@ -41,29 +41,10 @@ class GeneratedContractTests {
     }
 
     @Test
-    fun schedulePreviewUsesServerTextAndSendsTheDraft() = runTest {
-        val (client, transport) = StubTransport.client {
-            200 to """{"description":"Server description","text":"Server preview","isProblem":false,"nextRunAt":null}"""
-        }
-        val preview = client.previewSchedule("0 9 * * *", null, null, "Europe/Berlin")
-        assertEquals("Server preview", preview.text)
-        assertEquals("Server description", preview.description)
-        val body = Json.parseToJsonElement(transport.requests.single().body!!.toString(Charsets.UTF_8)).jsonObject
-        assertEquals("0 9 * * *", body.getValue("cron").jsonPrimitive.content)
-        assertEquals("Europe/Berlin", body.getValue("timezone").jsonPrimitive.content)
-    }
-
-    @Test
-    fun patchRoundTripDistinguishesAbsentFromExplicitNull() {
-        val absent = CrumblePatchJson.decodeFromString<UpdateScheduleRequest>("{}")
-        assertEquals(OptionalField.Absent, absent.cron)
-        assertEquals("{}", CrumblePatchJson.encodeToString(absent))
-        val clear = CrumblePatchJson.decodeFromString<UpdateScheduleRequest>("""{"cron":null,"enabled":false}""")
-        assertEquals(OptionalField.Present<String?>(null), clear.cron)
-        val body = CrumblePatchJson.parseToJsonElement(CrumblePatchJson.encodeToString(clear)).jsonObject
-        assertEquals(JsonNull, body["cron"])
-        assertEquals(JsonPrimitive(false), body["enabled"])
-        assertFalse(body.containsKey("runAt"))
+    fun scheduleControlsSendOnlyTheEnabledFlag() {
+        val patch = UpdateScheduleRequest(enabled = false)
+        val body = CrumblePatchJson.parseToJsonElement(CrumblePatchJson.encodeToString(patch)).jsonObject
+        assertEquals(mapOf("enabled" to JsonPrimitive(false)), body)
     }
 
     @Test(expected = MissingFieldException::class)
@@ -196,6 +177,23 @@ class GeneratedContractTests {
         assertEquals("Hello", preview)
         val message = CrumblePatchJson.decodeFromString<dev.crumble.android.generated.TranscriptMessage>("""{"id":"m1","entryId":"e1","role":"assistant","content":"","replyReferences":[],"blocks":[{"type":"thinking","thinking":"reason"}]}""")
         assertTrue(message.blocks!!.single() is dev.crumble.android.generated.TranscriptBlock.Variant2)
+    }
+
+    @Test
+    fun botStatusEventDecodesWithoutATranscriptSnapshot() {
+        val event = CrumbleJson.decodeFromString<dev.crumble.android.generated.BotStatusEventPayload>(
+            """{"agentId":"a1","status":"blocked"}"""
+        )
+        assertEquals("a1", event.agentId)
+        assertEquals("blocked", event.status)
+    }
+
+    @Test
+    fun pinsEventRetainsBotChatOrder() {
+        val event = CrumbleJson.decodeFromString<dev.crumble.android.generated.PinsEventPayload>(
+            """{"pinnedConversations":["agent:a2","agent:a1"]}"""
+        )
+        assertEquals(listOf("agent:a2", "agent:a1"), event.pinnedConversations)
     }
 
     @Test

@@ -2,7 +2,6 @@ package dev.crumble.android
 
 import dev.crumble.android.generated.Capabilities
 import dev.crumble.android.generated.ScriptRun
-import dev.crumble.android.generated.SchedulePreview
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.CrumbleJson
@@ -160,164 +159,6 @@ class AutomationsTests {
         testScheduler.runCurrent()
     }
 
-    @Test
-    fun taskSaveRequiresTheCurrentSuccessfulPreview() = runTest {
-        val gate = CompletableDeferred<Unit>()
-        val transport = HeldTransport { request ->
-            if (request.pathWithQuery == "/v1/schedules/preview") {
-                200 to """{"description":"Daily","text":"Ready","isProblem":false,"nextRunAt":null}"""
-            } else 500 to ""
-        }
-        transport.held["POST /v1/schedules/preview"] = gate
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        val first = TaskDraft(scheduleID = "", agentID = "a1", name = "Task", prompt = "Go", repeats = true, cron = "0 9 * * *")
-        model.taskDraft = first
-        val loading = scope.launch { model.refreshTaskPreview(model.client!!, first) }
-        testScheduler.runCurrent()
-        model.saveTask()
-        assertTrue(model.schedules.isEmpty())
-        val newer = first.copy(cron = "0 10 * * *")
-        model.taskDraft = newer
-        gate.complete(Unit)
-        testScheduler.runCurrent()
-        loading.join()
-        assertNull(model.taskPreview)
-        model.acceptSchedulePreview(model.client!!, newer, SchedulePreview("", "Server warning", true, null))
-        model.saveTask()
-        assertTrue(model.schedules.isEmpty())
-        assertEquals("Server warning", model.errorText)
-        model.acceptSchedulePreview(model.client!!, newer, SchedulePreview("", "Ready", false, null))
-        model.taskDraft = first
-        assertNull(model.taskPreview)
-        model.taskDraft = newer
-        assertNull(model.taskPreview)
-        model.saveTask()
-        assertTrue(model.schedules.isEmpty())
-        assertEquals(1, transport.requests.size)
-    }
-
-    @Test
-    fun scriptTaskOnAnEventAppearsAtOnceAndReconcilesWithoutDuplicates() = runTest {
-        val transport = HeldTransport { 201 to scheduleJson() }
-        val gate = CompletableDeferred<Unit>()
-        transport.held["POST /v1/schedules"] = gate
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        model.taskDraft = TaskDraft(
-            scheduleID = "", agentID = "a1", name = "Backup", kind = "script", command = "./backup.sh",
-            timeoutSeconds = "120", notify = false, onEvent = true, eventSourceID = "e1",
-        )
-
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.runCurrent()
-
-        val provisional = model.schedules.single()
-        assertTrue(provisional.id.startsWith("pending-"))
-        assertEquals(listOf(provisional), listedSchedules(model.schedules))
-        assertTrue(model.schedulePending(provisional.id))
-        val body = bodyOf(transport.requests.single())
-        assertEquals(JsonPrimitive("script"), body["kind"])
-        assertEquals(JsonPrimitive("./backup.sh"), body["command"])
-        assertEquals(JsonPrimitive(120L), body["timeoutSeconds"])
-        assertEquals(JsonPrimitive(false), body["notify"])
-        assertEquals(JsonPrimitive("e1"), body["eventSourceId"])
-        assertEquals(JsonPrimitive(""), body["prompt"])
-        assertFalse(body.containsKey("cron"))
-        assertFalse(body.containsKey("runAt"))
-
-        gate.complete(Unit)
-        testScheduler.advanceUntilIdle()
-        assertEquals(listOf("s1"), model.schedules.map { it.id })
-        assertEquals(120L, model.schedules.single().timeoutSeconds)
-    }
-
-    @Test
-    fun aNewOneOffStaysListedWhileItSaves() = runTest {
-        val transport = HeldTransport { 500 to """{"error":"down"}""" }
-        transport.held["POST /v1/schedules"] = CompletableDeferred()
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        model.taskDraft = TaskDraft(scheduleID = "", agentID = "a1", name = "Once", prompt = "Hi")
-
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.runCurrent()
-
-        assertEquals(1, listedSchedules(model.schedules).size)
-    }
-
-    @Test
-    fun aFailedScriptSaveDropsTheRowAndRestoresTheDraft() = runTest {
-        val transport = HeldTransport { 500 to """{"error":"down"}""" }
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        model.openPanel(Route.Tasks)
-        testScheduler.advanceUntilIdle()
-        val form = TaskDraft(scheduleID = "", agentID = "a1", name = "Backup", kind = "script", command = "./b.sh", timeoutSeconds = "90", notify = false)
-        model.taskDraft = form
-
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.advanceUntilIdle()
-
-        assertTrue(model.schedules.isEmpty())
-        assertEquals(form, model.taskDraft)
-        assertTrue(model.errorText.isNotEmpty())
-    }
-
-    @Test
-    fun movingATaskOntoAnEventClearsItsOtherTriggersAndAPromptSendsNoCommand() = runTest {
-        val transport = HeldTransport { 200 to scheduleJson(kind = "prompt") }
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        model.schedules = listOf(schedule(scheduleJson(kind = "prompt", cron = "0 9 * * *", eventSourceId = null)))
-        model.openTaskForm("s1")
-        assertTrue(model.taskDraft!!.repeats)
-
-        model.taskDraft = model.taskDraft!!.copy(onEvent = true, eventSourceID = "e1")
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.advanceUntilIdle()
-
-        val body = bodyOf(transport.requests.single { it.method == "PATCH" })
-        assertEquals(JsonPrimitive("e1"), body["eventSourceId"])
-        assertEquals(JsonNull, body["cron"])
-        assertEquals(JsonNull, body["runAt"])
-        assertEquals(JsonNull, body["command"])
-        assertEquals(JsonPrimitive(600L), body["timeoutSeconds"])
-    }
-
-    @Test
-    fun aFormOpensWithTheScriptFieldsOfItsTask() = runTest {
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(HeldTransport { 200 to "[]" }, scope)
-        model.schedules = listOf(schedule())
-
-        model.openTaskForm("s1")
-
-        val draft = model.taskDraft!!
-        assertEquals("script", draft.kind)
-        assertEquals("./backup.sh", draft.command)
-        assertEquals("120", draft.timeoutSeconds)
-        assertFalse(draft.notify)
-        assertTrue(draft.onEvent)
-        assertEquals("e1", draft.eventSourceID)
-    }
-
-    @Test
-    fun pickingABotWithoutCodingJobsFallsBackToAPrompt() = runTest {
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(HeldTransport { 200 to "[]" }, scope)
-        model.taskDraft = TaskDraft(scheduleID = "", agentID = "a1", kind = "script")
-
-        model.pickTaskBot("a1")
-        assertEquals("script", model.taskDraft!!.kind)
-        model.pickTaskBot("a2")
-        assertEquals("prompt", model.taskDraft!!.kind)
-        assertEquals("a2", model.taskDraft!!.agentID)
-    }
 
     @Test
     fun pausingAppliesAtOnceAndRollsBack() = runTest {
@@ -356,34 +197,6 @@ class AutomationsTests {
         assertEquals(Route.AgentChat("a1"), model.route)
     }
 
-    @Test
-    fun aRefreshDuringASaveKeepsTheProvisionalRow() = runTest {
-        val transport = HeldTransport { request ->
-            when {
-                request.method == "POST" -> 201 to scheduleJson()
-                request.pathWithQuery == "/v1/schedules" -> 200 to "[]"
-                request.pathWithQuery == "/v1/capabilities" -> 200 to """{"coding":true,"desktop":false,"jobKinds":[]}"""
-                else -> 200 to SOURCES
-            }
-        }
-        val gate = CompletableDeferred<Unit>()
-        transport.held["POST /v1/schedules"] = gate
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        model.taskDraft = TaskDraft(scheduleID = "", agentID = "a1", name = "Backup", prompt = "Hi")
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.runCurrent()
-
-        model.openPanel(Route.Tasks)
-        testScheduler.advanceUntilIdle()
-
-        assertEquals(1, model.schedules.size)
-        assertEquals("GitHub", model.eventSources.single().name)
-        gate.complete(Unit)
-        testScheduler.advanceUntilIdle()
-        assertEquals(listOf("s1"), model.schedules.map { it.id })
-    }
 
     @Test
     fun anEventSourceStaysPendingUntilTheRelayConfirmsAndShowsItsAddress() = runTest {
@@ -587,62 +400,15 @@ class AutomationsTests {
     }
 
     @Test
-    fun scriptsNeedBothAWorkspaceServerAndACodingBot() {
-        val coder = Agent(id = "a1", tools = listOf("coding"))
+    fun scriptsNeedAWorkspaceServerAndABotNotLegacyTools() {
+        val coder = Agent(id = "a1", tools = emptyList())
         assertTrue(canRunScripts(CODING, coder))
         assertFalse(canRunScripts(CODING.copy(coding = false), coder))
         assertFalse(canRunScripts(null, coder))
-        assertFalse(canRunScripts(CODING, Agent(id = "a2")))
+        assertTrue(canRunScripts(CODING, Agent(id = "a2")))
+        assertFalse(canRunScripts(CODING, null))
     }
 
-    @Test
-    fun anExistingCronOpensInTheMatchingPickerAndAnOddOneAsCustom() = runTest {
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(HeldTransport { 200 to "{}" }, scope)
-        model.schedules = listOf(
-            schedule(scheduleJson(id = "weekly", kind = "prompt", cron = "30 8 * * 1,3", eventSourceId = null)),
-            schedule(scheduleJson(id = "odd", kind = "prompt", cron = "*/7 * * * *", eventSourceId = null)),
-            schedule(scheduleJson(id = "once", kind = "prompt", runAt = "2026-12-01T10:00:00Z", eventSourceId = null)),
-        )
-        model.openTaskForm("weekly")
-        assertEquals(TaskWhen.Weekly, model.taskDraft!!.choice)
-        model.openTaskForm("odd")
-        assertEquals(TaskWhen.Custom, model.taskDraft!!.choice)
-        model.openTaskForm("once")
-        assertEquals(TaskWhen.Once, model.taskDraft!!.choice)
-    }
-
-    @Test
-    fun aDraftFromThePickersSavesTheCronAndZoneItShows() = runTest {
-        val transport = HeldTransport { 201 to scheduleJson(kind = "prompt", cron = "15 7 * * 2,4", eventSourceId = null) }
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        var draft = TaskDraft(scheduleID = "", agentID = "a1", name = "Standup", prompt = "Go", timezone = "UTC")
-        draft = draft.choosing(TaskWhen.Weekly)
-        draft = draft.recurring(recurrenceOf(draft.cron)!!.copy(days = listOf(2, 4), hour = 7, minute = 15))
-        model.taskDraft = draft.inTimezone("Asia/Tokyo")
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.runCurrent()
-        val body = bodyOf(transport.requests.single())
-        assertEquals("15 7 * * 2,4", body["cron"]?.jsonPrimitive?.content)
-        assertEquals("Asia/Tokyo", body["timezone"]?.jsonPrimitive?.content)
-        assertNull(body["runAt"])
-    }
-
-    @Test
-    fun aOneOffSavesTheWallClockInTheChosenZone() = runTest {
-        val transport = HeldTransport { 201 to scheduleJson(kind = "prompt", runAt = "2026-12-01T00:00:00Z", eventSourceId = null) }
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        val model = modelWith(transport, scope)
-        val draft = TaskDraft(scheduleID = "", agentID = "a1", name = "Once", prompt = "Go", timezone = "UTC")
-            .runningAt(LocalDateTime.of(2026, 12, 1, 9, 0))
-        model.taskDraft = draft.inTimezone("Asia/Tokyo")
-        model.allowTaskSave()
-        model.saveTask()
-        testScheduler.runCurrent()
-        assertEquals("2026-12-01T00:00:00Z", bodyOf(transport.requests.single())["runAt"]?.jsonPrimitive?.content)
-    }
 
     @Test
     fun deletingATaskAppliesAtOnceAndRestoresItOnFailure() = runTest {

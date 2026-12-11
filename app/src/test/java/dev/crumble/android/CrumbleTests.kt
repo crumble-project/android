@@ -12,7 +12,6 @@ import dev.crumble.android.ui.isAvatarColor
 import dev.crumble.android.ui.placeholderAvatar
 import dev.crumble.android.ui.withColors
 import dev.crumble.android.model.BotRequestRef
-import dev.crumble.android.model.HeldActionRef
 import dev.crumble.android.model.AttachmentError
 import dev.crumble.android.model.ChatRow
 import dev.crumble.android.model.ChatSnapshot
@@ -124,50 +123,22 @@ private class GatedTransport(
 class CrumbleTests {
 
     @Test
-    fun personalSkillFailureRestoresDraftAndSkillsWithoutClobberingNewerAgentFields() = runTest {
+    fun failedMemorySaveRestoresMemoryWithoutClobberingNewerAgentFields() = runTest {
         val transport = GatedTransport(500, "{\"error\":\"busy\"}")
         val client = APIClient(baseURL = "http://crumble.test/", token = "token", transport = transport)
-        val model = AppModel(client = client, scope = TestScope(StandardTestDispatcher(testScheduler)))
-        model.route = Route.Skills
-        model.agents = listOf(Agent(id = "a1", name = "Before"))
-        model.skillDraft = dev.crumble.android.model.SkillDraft(
-            skillID = "",
-            agentID = "a1",
-            name = "New skill",
-            instructions = "Do something",
-        )
-
-        model.saveSkill()
+        val model = AppModel(client = client, scope = this)
+        model.agents = listOf(Agent(id = "a1", name = "Before", memory = "Old note"))
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "New note")
+        model.saveMemory()
         testScheduler.runCurrent()
-        assertEquals("New skill", model.agentSkills["a1"]?.last()?.name)
-        assertEquals("New skill", model.agents.single().skills?.last()?.name)
+        assertEquals("New note", model.agents.single().memory)
         model.agents = model.agents.map { it.copy(name = "Newer name") }
         transport.gate.complete(Unit)
         advanceUntilIdle()
-
         assertEquals("Newer name", model.agents.single().name)
-        assertEquals(emptyList<Skill>(), model.agents.single().skills)
-        assertEquals("New skill", model.skillDraft?.name)
-        assertTrue(model.errorText.contains("busy"))
-    }
-
-    @Test
-    fun sharedSkillAssignmentFailureRollsBackMembershipWithoutClobberingNewerAgentFields() = runTest {
-        val transport = GatedTransport(500, "{\"error\":\"busy\"}")
-        val client = APIClient(baseURL = "http://crumble.test/", token = "token", transport = transport)
-        val model = AppModel(client = client, scope = TestScope(StandardTestDispatcher(testScheduler)))
-        model.sharedSkills = listOf(dev.crumble.android.model.SharedSkill(id = "shared-1", name = "Shared", instructions = "Use it"))
-        model.agents = listOf(Agent(id = "a1", name = "Before", sharedSkills = emptyList()))
-
-        model.setSharedSkillEnabled("a1", "shared-1", enabled = true)
-        testScheduler.runCurrent()
-        assertEquals(listOf("shared-1"), model.agents.single().sharedSkills)
-        model.agents = model.agents.map { it.copy(name = "Newer name") }
-        transport.gate.complete(Unit)
-        advanceUntilIdle()
-
-        assertEquals("Newer name", model.agents.single().name)
-        assertEquals(emptyList<String>(), model.agents.single().sharedSkills)
+        assertEquals("Old note", model.agents.single().memory)
+        assertEquals("New note", model.memoryDraft?.content)
         assertTrue(model.errorText.contains("busy"))
     }
 
@@ -210,83 +181,65 @@ class CrumbleTests {
     }
 
     @Test
-    fun updateAgentCanClearCapabilities() = runTest {
+    fun updateAgentCanClearTools() = runTest {
         val (client, stub) = StubTransport.client { 200 to agentFixture("a1") }
         client.updateAgent(
             "a1",
             patch = mapOf(
                 "tools" to JsonArray(emptyList()),
-                "skills" to CrumbleJson.encodeToJsonElement(ListSerializer(Skill.serializer()), emptyList()),
             ),
         )
         val body = String(stub.requests.first().body ?: ByteArray(0), StandardCharsets.UTF_8)
-        assertTrue(body.contains(""""tools":[]""") && body.contains(""""skills":[]"""))
+        assertEquals(JsonArray(emptyList()), (CrumbleJson.parseToJsonElement(body) as JsonObject)["tools"])
     }
 
     @Test
-    fun sharedCatalogIncludesDefaultsAndOptionalSkills() = runTest {
+    fun defaultSkillCatalogPreservesBundledPaths() = runTest {
         val (client, _) = StubTransport.client { req ->
             assertEquals("/v1/skills", req.pathWithQuery)
-            200 to """[{"id":"common:tasks/SKILL.md","name":"tasks","instructions":"Complete tasks","source":"bundled","path":"tasks/SKILL.md"},{"id":"s1","name":"Writing","instructions":"Write plainly","source":"shared","createdAt":"2026-10-18T10:00:00Z","updatedAt":"2026-10-18T10:00:00Z"},{"id":"legacy","name":"Legacy","instructions":"Existing skill","source":"shared","createdAt":"2026-10-18T10:00:00Z","updatedAt":"2026-10-18T10:00:00Z"}]"""
+            200 to """[{"id":"common:tasks/SKILL.md","name":"tasks","description":"Complete tasks","instructions":"Complete tasks","source":"bundled","path":"tasks/SKILL.md"}]"""
         }
-        val skills = client.sharedSkills()
-        assertEquals(listOf(true, false, false), skills.map { it.isDefault })
-        assertEquals("tasks/SKILL.md", skills.first().path)
+        val skill = client.sharedSkills().single()
+        assertTrue(skill.isDefault)
+        assertEquals("tasks/SKILL.md", skill.path)
+        assertEquals("Complete tasks", skill.instructions)
     }
 
     @Test
-    fun memoryOverviewLoadsEveryBotWithoutSelectingOne() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
+    fun memoryOverviewLoadsProfilesWithoutSelectingABot() = runTest {
         val (client, stub) = StubTransport.client { req ->
             when (req.pathWithQuery) {
                 "/v1/agents" -> 200 to "[${agentFixture("a1")},${agentFixture("a2", "Beacon")}]"
-                "/v1/memories" -> 200 to "[${memoryFixture("shared", "For every bot")}]"
-                "/v1/agents/a1/memories" -> 200 to "[${memoryFixture("personal-1", "Only Atlas")}]"
-                "/v1/agents/a2/memories" -> 200 to "[${memoryFixture("personal-2", "Only Beacon")}]"
+                "/v1/agents/a1" -> 200 to agentFixture("a1", memory = "Only Atlas")
+                "/v1/agents/a2" -> 200 to agentFixture("a2", "Beacon", memory = "Only Beacon")
                 else -> 404 to ""
             }
         }
-        val model = AppModel(client = client, scope = testScope)
+        val model = AppModel(client = client, scope = this)
         model.openPanel(Route.Memory)
         advanceUntilIdle()
         assertFalse(model.loading)
         assertEquals(Route.Memory, model.route)
         assertEquals("", model.selectedAgentID)
-        assertEquals(listOf("a1", "a2"), model.agents.map { it.id })
-        assertEquals(listOf("personal-1"), model.agentMemories["a1"]?.map { it.id })
-        assertEquals(listOf("personal-2"), model.agentMemories["a2"]?.map { it.id })
-        assertEquals(listOf("shared"), model.sharedMemories.map { it.id })
+        assertEquals(listOf("Only Atlas", "Only Beacon"), model.agents.map { it.memory })
         assertEquals("", model.errorText)
-        assertTrue(stub.requests.none { it.pathWithQuery.contains("/chat") })
+        assertTrue(stub.requests.none { it.pathWithQuery.contains("/memories") || it.pathWithQuery.contains("/chat") })
     }
 
     @Test
-    fun memoryActionsUseTheEntryOwnerWithoutAnActiveBot() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        val (client, stub) = StubTransport.client { req ->
-            when (req.pathWithQuery) {
-                "/v1/agents" -> 200 to "[${agentFixture("a2", "Beacon")}]"
-                "/v1/memories", "/v1/agents/a2/memories" -> 200 to "[]"
-                "/v1/agents/a2/memories/m2" ->
-                    if (req.method == "DELETE") 204 to "" else 200 to memoryFixture("m2", "Updated")
-                else -> 404 to ""
-            }
-        }
-        val model = AppModel(client = client, scope = testScope)
-        model.agentMemories = mapOf("a2" to listOf(Memory(id = "m2", content = "Only Beacon")))
-        model.openMemoryForm("m2", agentID = "a2")
+    fun memorySaveUsesTheProfileOwnerWithoutAnActiveBot() = runTest {
+        val (client, stub) = StubTransport.client { 200 to agentFixture("a2", "Beacon", memory = "Updated") }
+        val model = AppModel(client = client, scope = this)
+        model.agents = listOf(Agent(id = "a2", name = "Beacon", memory = "Only Beacon"))
+        model.openMemoryForm("a2", agentID = "a2")
         assertEquals("Only Beacon", model.memoryDraft?.content)
-        assertEquals("a2", model.memoryDraft?.agentID)
-        model.memoryDraft = model.memoryDraft?.copy(content = "Updated")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Updated")
         model.saveMemory()
         advanceUntilIdle()
-        model.deleteMemory("m2", agentID = "a2")
-        advanceUntilIdle()
-        assertFalse(model.loading)
-        assertEquals("", model.errorText)
+        assertEquals("Updated", model.agents.single().memory)
         assertEquals("", model.selectedAgentID)
-        val writes = stub.requests.filter { it.method in listOf("PATCH", "DELETE") }
-        assertEquals(listOf("/v1/agents/a2/memories/m2", "/v1/agents/a2/memories/m2"), writes.map { it.pathWithQuery })
+        assertEquals("PATCH", stub.requests.single().method)
+        assertEquals("/v1/agents/a2", stub.requests.single().pathWithQuery)
     }
 
     @Test
@@ -367,42 +320,6 @@ class CrumbleTests {
         assertEquals("e1", client.runSchedule("s1").id)
     }
 
-    @Test
-    fun taskPickersPreserveTheInstantAndSubmitOnlyTheSelectedMode() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        val response = """{"id":"s1","agentId":"a1","name":"Greeting","kind":"prompt","prompt":"Say hi","command":null,"timeoutSeconds":600,"notify":true,"eventSourceId":null,"enabled":true,"timezone":"Europe/Berlin","runAt":"2026-10-18T10:10:00Z","cron":null,"nextRunAt":null,"nextRunLabel":"Soon","description":"Once","timing":"Once","createdAt":"2026-10-18T10:00:00Z","createdByAgentId":null}"""
-        val (client, stub) = StubTransport.client { req ->
-            200 to if (req.method == "PATCH") response else "[]"
-        }
-        val model = AppModel(client = client, scope = testScope)
-        model.agents = listOf(Agent(id = "a1", name = "Atlas"))
-        val schedule = CrumbleJson.decodeFromString(Schedule.serializer(), response)
-
-        for (repeats in listOf(false, true)) {
-            model.schedules = listOf(schedule)
-            model.openTaskForm("s1")
-            val draft = model.taskDraft!!
-            assertFalse(draft.repeats)
-            val zdt = ZonedDateTime.ofInstant(draft.runDate, ZoneId.of(draft.timezone))
-            assertEquals(12, zdt.hour)
-            assertEquals(10, zdt.minute)
-            model.taskDraft = draft.copy(repeats = repeats)
-            model.allowTaskSave()
-            model.saveTask()
-            advanceUntilIdle()
-            assertFalse(model.loading)
-            assertEquals("", model.errorText)
-            val req = stub.requests.last { it.method == "PATCH" }
-            val payload = CrumbleJson.parseToJsonElement(String(req.body!!, StandardCharsets.UTF_8)) as JsonObject
-            if (repeats) {
-                assertEquals(JsonPrimitive("0 9 * * *"), payload["cron"])
-                assertEquals(JsonNull, payload["runAt"])
-            } else {
-                assertEquals(JsonPrimitive("2026-10-18T10:10:00Z"), payload["runAt"])
-                assertEquals(JsonNull, payload["cron"])
-            }
-        }
-    }
 
     @Test
     fun chatEventsDeliverSnapshotsThenReportClosing() = runTest {
@@ -463,40 +380,29 @@ class CrumbleTests {
         assertEquals(MessageDeliveryState.confirmed, model.messages.first().deliveryState)
         model.cancelStream()
     }
-
     @Test
-    fun heldActionKeepsItsCardWhenADecisionFailsThenSettles() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        var status = "pending"
-        var refuse = true
-        fun held() = """{"id":"h1","job":"browse","action":"Pay the invoice","page":null,"ownerMessages":[],"reason":"Not asked for","status":"$status","declineReason":null,"heldAt":"2026-11-05T10:00:00Z","decidedAt":null}"""
-        val (client, _) = StubTransport.client { req ->
+    fun oldCallNoticeDoesNotBlockSupportedDecisions() = runTest {
+        val (client, transport) = StubTransport.client { req ->
             when (req.pathWithQuery) {
-                "/v1/agents/a1/held-actions" -> 200 to "[${held()}]"
-                "/v1/agents/a1/held-actions/h1/approve" ->
-                    if (refuse) 503 to """{"error":"busy"}""" else { status = "approved"; 200 to held() }
-                else -> 503 to ""
+                "/v1/agents/a1/bot-requests" -> 200 to "[${botRequestFixture()}]"
+                "/v1/agents/a1/credentials" -> 200 to """{"credentials":[],"requests":[]}"""
+                else -> 404 to """{"error":"Retired endpoint"}"""
             }
         }
-        val model = AppModel(client = client, credentials = dev.crumble.android.storage.InMemoryCredentialStore(), scope = testScope)
+        val model = AppModel(client = client, scope = backgroundScope, loadCredentials = false)
         model.selectAgent("a1")
-        val event = Message(id = "e1", entryId = "e1", role = "event", content = JsonPrimitive("Pay the invoice"), heldAction = HeldActionRef("h1", "browse"))
-        model.applySnapshot(ChatSnapshot(agentId = "a1", messages = listOf(event), hasMore = false, oldestEntryId = null))
+        model.applySnapshot(ChatSnapshot(agentId = "a1", messages = listOf(
+            Message(id = "old-call", role = "user", origin = dev.crumble.android.model.MessageOrigin(kind = "call_request"), content = JsonPrimitive("Call to Dr. Weber ended")),
+            Message(id = "bot", botRequest = BotRequestRef("r1", "Scout")),
+            Message(id = "secret", credentialRequest = dev.crumble.android.model.SecretRequestRef("TOKEN", emptyList(), "now")),
+        )))
         testScheduler.runCurrent()
-        assertEquals("pending", model.heldActions.single().status)
-
-        model.decideHeldAction("h1", approve = true)
-        assertTrue("h1" in model.decidingIDs)
-        testScheduler.runCurrent()
-        assertTrue(model.decisionErrors["h1"].orEmpty().contains("busy"))
-        assertEquals("pending", model.heldActions.single().status)
-        assertTrue(model.decidingIDs.isEmpty())
-
-        refuse = false
-        model.decideHeldAction("h1", approve = true)
-        testScheduler.runCurrent()
-        assertTrue(model.decisionErrors.isEmpty())
-        assertEquals("approved", model.heldActions.single().status)
+        assertTrue(model.decisionsLoaded)
+        assertFalse(model.decisionsFailed)
+        assertEquals("r1", model.botRequests.single().id)
+        assertEquals(emptyList<dev.crumble.android.generated.CredentialRequest>(), model.botCredentials["a1"]?.requests)
+        assertFalse(transport.requests.any { it.pathWithQuery.contains("call-requests") || it.pathWithQuery.contains("held-actions") })
+        assertTrue(model.messages.any { it.id == "old-call" })
         model.cancelStream()
     }
 
@@ -707,67 +613,35 @@ class CrumbleTests {
     }
 
     @Test
-    fun memoryCreateAppearsBeforeServerResponseAndReconciles() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        val (client, _) = StubTransport.client { req ->
-            if (req.method == "POST" && req.pathWithQuery == "/v1/memories") {
-                200 to memoryFixture("m1", "Remember this")
-            } else {
-                404 to ""
-            }
-        }
-        val model = AppModel(client = client, scope = testScope)
-        model.route = Route.Memory
-        model.openMemoryForm("")
-        model.memoryDraft = model.memoryDraft?.copy(content = "Remember this")
+    fun memoryEditAppearsBeforeServerResponseAndReconciles() = runTest {
+        val transport = GatedTransport(200, agentFixture("a1", memory = "Remember this"))
+        val model = AppModel(client = APIClient("http://crumble.test/", "token", transport), scope = this)
+        model.agents = listOf(Agent(id = "a1", memory = "Old note"))
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Remember this")
         model.saveMemory()
-
         assertNull(model.memoryDraft)
-        assertEquals(Route.Memory, model.route)
-        assertEquals(1, model.sharedMemories.size)
-        assertTrue(model.sharedMemories[0].id.startsWith("pending-memory-"))
+        assertEquals("Remember this", model.agents.single().memory)
+        testScheduler.runCurrent()
+        transport.gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(listOf("m1"), model.sharedMemories.map { it.id })
-        assertEquals(Route.Memory, model.route)
+        assertEquals("Remember this", model.agents.single().memory)
         assertEquals("", model.errorText)
     }
 
     @Test
-    fun failedMemoryDeleteRestoresOnlyDeletedRecord() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        val (client, _) = StubTransport.client { req ->
-            if (req.method == "DELETE") 500 to """{"error":"busy"}""" else 404 to ""
-        }
-        val model = AppModel(client = client, scope = testScope)
-        model.route = Route.Memory
-        model.sharedMemories = listOf(Memory(id = "m1", content = "First"), Memory(id = "m2", content = "Second"))
-
-        model.deleteMemory("m1")
-        assertEquals(listOf("m2"), model.sharedMemories.map { it.id })
-        advanceUntilIdle()
-        assertEquals(listOf("m1", "m2"), model.sharedMemories.map { it.id })
-        assertEquals(listOf("First", "Second"), model.sharedMemories.map { it.content })
-        assertTrue(model.errorText.contains("busy"))
-    }
-
-    @Test
     fun failedMemorySaveDoesNotReplaceNewerDraft() = runTest {
-        val testScope = TestScope(StandardTestDispatcher(testScheduler))
-        val (client, _) = StubTransport.client { req ->
-            if (req.method == "POST") 500 to """{"error":"busy"}""" else 404 to ""
-        }
-        val model = AppModel(client = client, scope = testScope)
-        model.route = Route.Memory
-        model.openMemoryForm("")
-        model.memoryDraft = model.memoryDraft?.copy(content = "Old draft")
+        val (client, _) = StubTransport.client { 500 to """{"error":"busy"}""" }
+        val model = AppModel(client = client, scope = this)
+        model.agents = listOf(Agent(id = "a1", memory = "Original"))
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Old draft")
         model.saveMemory()
-
-        model.openMemoryForm("")
-        model.memoryDraft = model.memoryDraft?.copy(content = "Newer draft")
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Newer draft")
         advanceUntilIdle()
-
         assertEquals("Newer draft", model.memoryDraft?.content)
-        assertTrue(model.sharedMemories.isEmpty())
+        assertEquals("Original", model.agents.single().memory)
         assertTrue(model.errorText.contains("busy"))
     }
 

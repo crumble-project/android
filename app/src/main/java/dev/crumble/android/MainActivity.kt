@@ -92,6 +92,8 @@ class MainActivity : ComponentActivity() {
             model.refresh()
             model.followActivity()
             handleIncomingIntent(intent)
+        } else if (savedInstanceState == null && intent?.data != null) {
+            model.handleSignInCallback(intent.data.toString())
         }
         enableEdgeToEdge()
         setContent {
@@ -169,11 +171,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val groupId = push.groupFromIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.data?.let { model.handleSignInCallback(it.toString()) }
+            return
+        }
         val agentId = push.agentFromIntent(intent)
-        if (!groupId.isNullOrEmpty()) {
-            model.openGroupChat(groupId)
-        } else if (!agentId.isNullOrEmpty()) {
+        if (!agentId.isNullOrEmpty()) {
             model.selectAgent(agentId)
         }
     }

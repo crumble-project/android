@@ -31,9 +31,7 @@ import org.junit.Test
 
 private const val FILE = "33333333-3333-4333-8333-333333333333"
 private const val OTHER_FILE = "44444444-4444-4444-8444-444444444444"
-private const val GROUP = "11111111-1111-4111-8111-111111111111"
 private const val BOT = "/v1/agents/a1"
-private const val GROUP_PATH = "/v1/group-chats/$GROUP"
 
 internal fun uploadedFileFixture(id: String = FILE) =
     """{"file":{"id":"$id","name":"image.png","mimeType":"image/png","size":4,"createdAt":"2026-11-14T00:00:00Z"},"existed":false}"""
@@ -47,7 +45,6 @@ private class FileTransport : HttpTransport {
     var heldUpload: CompletableDeferred<Unit>? = null
     var heldDownload: CompletableDeferred<Unit>? = null
     var snapshot = snapshotFixture(ChatSnapshot(agentId = "a1"))
-    var groupMessages = "[]"
     val downloads = byteArrayOf(0, -1, 10, 127)
 
     fun sends() = requests.filter { it.method == "POST" && it.pathWithQuery.endsWith("/messages") }
@@ -70,11 +67,10 @@ private class FileTransport : HttpTransport {
         val (status, body) = when {
             request.method == "POST" && path.endsWith("/messages") -> sendStatus to
                 if (sendStatus >= 400) """{"error":"$sendError"}"""
-                else if (path.startsWith("/v1/group-chats/")) """{"requestId":"r","entryId":"e"}""" else executionFixture
+                else executionFixture
             path.startsWith("$BOT/chat") -> 200 to snapshot
-            path == "$GROUP_PATH/chat" -> 200 to """{"messages":$groupMessages,"hasMore":false,"oldestEntryId":null,"groupChat":{"id":"$GROUP","name":"Team","memberIds":["a1","a2"],"createdAt":"t","updatedAt":"t"},"activity":{"paused":false,"botTurns":0,"members":[]},"updatedAt":1}"""
             path == "/v1/agents" -> 200 to "[${agentFixture("a1")}]"
-            path.endsWith("/memories") || path == "/v1/group-chats" -> 200 to "[]"
+            path.endsWith("/memories") -> 200 to "[]"
             else -> 404 to ""
         }
         return HttpResponseData(status, body.toByteArray())
@@ -334,46 +330,4 @@ class FileCompatibilityTests {
         assertNull(app.attachmentImageBytes(app.messages.first(), 0))
     }
 
-    @Test
-    fun groupUploadsRetainFilesAndRequestIdAcrossRetry() = runTest {
-        val transport = FileTransport().apply { failUpload = 2 }
-        val app = open(transport)
-        app.openGroupChat(GROUP)
-        runCurrent()
-        assertNotNull(app.groupConversation?.group)
-        app.updateGroupComposer(GROUP) { it.copy(draft = "Look", attachments = listOf(image("one.png"), image("two.png"))) }
-        app.sendGroupMessage()
-        runCurrent()
-        assertEquals(2, transport.uploads().size)
-        assertTrue(transport.sends().isEmpty())
-        val failed = app.groupOutgoing[GROUP]!!.single()
-        assertEquals(MessageDeliveryState.failed, failed.deliveryState)
-        assertArrayEquals(image().data, app.groupAttachmentImageBytes(failed, 0))
-        app.retryGroupMessage(failed)
-        runCurrent()
-        assertEquals(3, transport.uploads().size)
-        assertTrue(transport.uploads().all { it.pathWithQuery == "$GROUP_PATH/files" })
-        val send = transport.sends().single()
-        assertEquals("$GROUP_PATH/messages", send.pathWithQuery)
-        assertEquals(failed.requestId, body(send)["requestId"]!!.jsonPrimitive.content)
-        assertEquals(listOf(FILE, OTHER_FILE), body(send)["files"]!!.jsonArray.map { it.jsonPrimitive.content })
-    }
-
-    @Test
-    fun groupHistoryFetchesByFileIdAndSkipsDeletedFiles() = runTest {
-        val transport = FileTransport().apply {
-            groupMessages = """[{"id":"m1","entryId":"g:1","role":"user","content":"Look","replyReferences":[],"files":[{"id":"$FILE","name":"image.png","mimeType":"image/png","size":4},{"id":"$OTHER_FILE","deleted":true}]}]"""
-        }
-        val app = open(transport)
-        app.openGroupChat(GROUP)
-        runCurrent()
-        val message = app.groupConversation!!.messages.single()
-        assertEquals(listOf(FILE, OTHER_FILE), message.attachments!!.map { it.id })
-        app.loadGroupAttachmentImage("g:1", 0)
-        assertEquals("$GROUP_PATH/files/$FILE", transport.requests.last().pathWithQuery)
-        assertArrayEquals(transport.downloads, app.groupAttachmentImageBytes(message, 0))
-        val count = transport.requests.size
-        app.loadGroupAttachmentImage("g:1", 1)
-        assertEquals(count, transport.requests.size)
-    }
 }

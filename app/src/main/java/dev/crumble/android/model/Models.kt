@@ -51,6 +51,9 @@ data class Agent(
     val mcpServers: List<String>? = null,
     val inference: Inference? = null,
     val lastMessage: String? = null,
+    val status: String? = null,
+    val memory: String = "",
+    val profileRevision: String? = null,
 )
 
 @Serializable
@@ -90,14 +93,6 @@ data class MessageOrigin(
     val via: String? = null,
 )
 
-/** The voice gateway call a `call-started` or `call-ended` event marks. */
-@Serializable
-data class MessageCall(
-    val callId: String = "",
-    val direction: String = "",
-    val callee: String? = null,
-)
-
 /** A persisted request or reply exchanged between two bots. */
 @Serializable
 data class BotCommunication(
@@ -109,10 +104,6 @@ data class BotCommunication(
     val status: String = "",
 )
 
-/** A desktop job action in the transcript; its live state comes from the bot's held actions. */
-@Serializable
-data class HeldActionRef(val id: String = "", val job: String = "")
-
 /** A coding job's question in the transcript; whether it still waits comes from the job listing. */
 @Serializable
 data class JobQuestionRef(val id: String = "", val job: String = "")
@@ -121,9 +112,12 @@ data class JobQuestionRef(val id: String = "", val job: String = "")
 @Serializable
 data class BotRequestRef(val id: String = "", val name: String = "")
 
-/** A `request_call` result in the transcript; its live state comes from the bot's call requests. */
-@Serializable
-data class CallRequestRef(val id: String = "", val callee: String = "")
+/** What the owner is writing to one chat; it survives leaving the chat. */
+data class ChatComposer(
+    val draft: String = "",
+    val attachments: List<PendingAttachment> = emptyList(),
+    val replyTo: Message? = null,
+)
 
 /** Client-side delivery state for an optimistic owner message. */
 @Serializable
@@ -151,11 +145,8 @@ data class Message(
     /** The idempotency key echoed by the server for owner messages. */
     val requestId: String? = null,
     val deliveryState: MessageDeliveryState = MessageDeliveryState.confirmed,
-    val heldAction: HeldActionRef? = null,
     val jobQuestion: JobQuestionRef? = null,
-    val call: MessageCall? = null,
     val botRequest: BotRequestRef? = null,
-    val callRequest: CallRequestRef? = null,
     val credentialRequest: SecretRequestRef? = null,
     val loginRequest: SecretRequestRef? = null,
     val toolName: String? = null,
@@ -206,12 +197,15 @@ data class ChatHistoryResponse(
 )
 
 @Serializable
+data class MemorySource(val kind: String = "owner", val agentId: String? = null, val executionId: String? = null)
+
+@Serializable
 data class Memory(
     val id: String = "",
     val content: String = "",
     val createdAt: String? = null,
     val agentId: String? = null,
-    val source: dev.crumble.android.generated.MemorySource? = null,
+    val source: MemorySource? = null,
     val updatedAt: String? = null,
 )
 
@@ -224,8 +218,6 @@ data class SharedSkill(
     val source: String? = null,
     val path: String? = null,
     val description: String? = null,
-    val origin: dev.crumble.android.generated.SkillOrigin? = null,
-    val update: dev.crumble.android.generated.SkillUpdate? = null,
 ) {
     val isDefault: Boolean
         get() = source == "bundled"
@@ -297,8 +289,7 @@ data class ActivityEvent(
     val eventId: String? = null,
     val serverId: String? = null,
     val createdAt: String? = null,
-    val groupId: String? = null,
-    val groupName: String? = null,
+    val status: String? = null,
 )
 
 @Serializable
@@ -332,18 +323,14 @@ internal fun changeSummary(change: JsonObject, botName: String?): String {
         "curator" -> "The curator"
         else -> botName ?: "A bot"
     }
-    val target = when {
-        changeText(change, "target") == "skill" -> "a skill"
-        changeText(change, "agentId") != null -> "a memory"
-        else -> "a shared memory"
-    }
+    val target = "a skill"
     return "$actor ${CHANGE_VERBS[changeText(change, "action")] ?: "changed"} $target"
 }
 
-/** The record a learned change touched: a memory's first line or a skill's name. */
+/** The bot skill package a learned change touched. */
 internal fun changeTitle(change: JsonObject): String {
     val state = change["after"] as? JsonObject ?: change["before"] as? JsonObject
-    return changeText(state, "content")?.substringBefore('\n') ?: changeText(state, "name") ?: changeText(change, "targetId").orEmpty()
+    return changeText(state, "name") ?: changeText(change, "targetId").orEmpty()
 }
 
 /** What a learned change did and to what, such as "Kev's review changed a skill · Triage". */
@@ -401,13 +388,12 @@ sealed class ChatRow {
             messages: List<Message>,
             snapshot: ChatSnapshot?,
             hasMore: Boolean,
-            shown: (Message) -> Boolean = ::shownInChat,
         ): List<ChatRow> {
             val rows = mutableListOf<ChatRow>()
             if (hasMore) rows.add(Older)
             var last: Long = 0
             for (message in messages) {
-                if (!shown(message)) continue
+                if (!shownInChat(message)) continue
                 val at = message.timestamp
                 if (at != null && at > 0) {
                     if (at - last > 30L * 60L * 1000L) {
@@ -436,9 +422,8 @@ sealed class ChatRow {
         fun shownInChat(message: Message): Boolean {
             return when (message.role) {
                 "user" -> (message.text.isNotEmpty() || !message.attachments.isNullOrEmpty()) && !isJobOrigin(message.origin?.kind)
-                // An outside call shows as one card where its end notice is.
-                "event" -> message.text.isNotEmpty() && message.call?.callee == null
-                "toolResult" -> message.botRequest != null || message.callRequest != null || message.credentialRequest != null || message.loginRequest != null ||
+                "event" -> message.text.isNotEmpty()
+                "toolResult" -> message.botRequest != null || message.credentialRequest != null || message.loginRequest != null ||
                     jobOf(message) != null || displayOf(message) != null || isDesktopScreenshot(message)
                 "assistant" -> {
                     message.blocks.orEmpty().any { it is TranscriptBlock.Variant1 && it.value.text.isNotBlank() }
@@ -511,6 +496,8 @@ internal fun Agent.undoingEdit(edit: Agent, old: Agent): Agent {
         name = undone { it.name },
         description = undone { it.description },
         instructions = undone { it.instructions },
+        memory = undone { it.memory },
+        profileRevision = undone { it.profileRevision },
         avatar = undone { it.avatar },
         enabled = undone { it.enabled },
         provider = undone { it.provider },
@@ -549,6 +536,20 @@ fun messageOrder(id: String): IntArray {
     return intArrayOf(first, second)
 }
 
+/** Reactions to the owner's last message, labeled with the bot that reacted when available. */
+fun botReactions(messages: List<Message>): Map<String, List<String>> {
+    val reactions = linkedMapOf<String, MutableList<String>>()
+    var lastOwner: String? = null
+    for (message in messages) {
+        if (message.role == "user") message.entryId?.let { lastOwner = it }
+        if (message.role != "toolResult" || message.toolName != "react" || message.isError == true) continue
+        val emoji = ((message.toolDetails as? JsonObject)?.get("emoji") as? JsonPrimitive)?.contentOrNull ?: continue
+        val target = lastOwner ?: continue
+        reactions.getOrPut(target) { mutableListOf() }.add(message.origin?.name?.let { "$it $emoji" } ?: emoji)
+    }
+    return reactions
+}
+
 fun messageLabel(message: Message): String {
     if (message.role == "assistant") return "Agent"
     if (message.role != "user") return "Tool result"
@@ -573,19 +574,6 @@ fun noticeTitle(message: Message): String? {
 }
 
 fun isNotice(message: Message) = message.role == "user" && noticeTitle(message) != null
-
-/** A centred call line and, on a call the bot placed, the greeting it spoke. */
-data class CallMarker(val title: String, val quote: String? = null)
-
-fun callMarkerOf(message: Message, botName: String): CallMarker? {
-    if (message.role == "user") return if (message.origin?.kind == "call") CallMarker(message.text) else null
-    val call = message.call ?: return null
-    return when (message.kind) {
-        "call-ended" -> CallMarker(message.text)
-        "call-started" -> if (call.direction == "outbound") CallMarker("$botName called you", message.text) else CallMarker("Call started")
-        else -> null
-    }
-}
 
 fun preview(text: String): String {
     var plain = text

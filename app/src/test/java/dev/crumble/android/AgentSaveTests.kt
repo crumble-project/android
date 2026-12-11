@@ -91,10 +91,12 @@ class AgentSaveTests {
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
         model.token = "session"
         model.serverURL = "http://other.example"
-        model.saveSettings()
+        val url = model.beginSignIn()!!
         runCurrent()
 
         assertTrue(transport.requests.isEmpty())
-        assertEquals("Enter your password to connect to this server.", model.errorText)
+        assertTrue(url.startsWith("http://other.example/api/auth/native/start?"))
+        assertFalse(url.contains("session"))
+        assertEquals("session", model.client?.token)
     }
 }

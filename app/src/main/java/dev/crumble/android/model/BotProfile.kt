@@ -1,35 +1,11 @@
 package dev.crumble.android.model
 
-import dev.crumble.android.generated.Capabilities
-
-data class BotCapability(val tool: String, val label: String, val help: String)
-
-private val BOT_CAPABILITIES = listOf(
-    BotCapability("memory", "Memory", "Remembers facts across chats."),
-    BotCapability("web", "Web search", "Searches the web and reads pages."),
-    BotCapability("delegate", "Message other bots", "Asks the other bots for help."),
-    BotCapability("coding", "Coding", "Works in its own workspace and runs coding jobs."),
-    BotCapability("desktop", "Bot desktop", "Runs desktop jobs on its own desktop."),
-    BotCapability("create_bots", "Create bots", "Asks you to approve new bots."),
-)
-
-/** Coding and desktop need server support; a bot that already has one keeps its toggle so it can be turned off. */
-fun shownCapabilities(server: Capabilities?, initialTools: Set<String>): List<BotCapability> =
-    BOT_CAPABILITIES.filter { capability ->
-        when (capability.tool) {
-            "coding" -> server?.coding == true || "coding" in initialTools
-            "desktop" -> server?.desktop == true || "desktop" in initialTools
-            else -> true
-        }
-    }
-
 data class ChoiceOption(val value: String, val label: String)
 
 const val WEB_SEARCH_ACCOUNT_DEFAULT = "default"
 
 val WEB_SEARCH_OPTIONS = listOf(
     ChoiceOption(WEB_SEARCH_ACCOUNT_DEFAULT, "Account default"),
-    ChoiceOption("mixed", "Mixed"),
     ChoiceOption("exa", "Exa"),
 )
 

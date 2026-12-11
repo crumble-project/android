@@ -152,79 +152,134 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<UpdateEventRelayResponse>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun getVoiceGateway(timeoutMs: Int = 20_000): GetVoiceGatewayResponse {
+    suspend fun issueRescueConnectionToken(body: IssueRescueConnectionTokenRequest, timeoutMs: Int = 20_000): RescueConnectionToken {
         val query = mutableListOf<String>()
-        val path = "/v1/voice-gateway" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val path = "/v1/rescue-connection/token" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueConnectionToken>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun getRescueConnection(timeoutMs: Int = 20_000): RescueConnectionStatus {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue-connection" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<GetVoiceGatewayResponse>(bytes.toString(Charsets.UTF_8))
+        return boundary.json.decodeFromString<RescueConnectionStatus>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun updateVoiceGateway(body: UpdateVoiceGatewayRequest, timeoutMs: Int = 20_000): UpdateVoiceGatewayResponse {
+    suspend fun revokeRescueConnection(timeoutMs: Int = 20_000): Unit {
         val query = mutableListOf<String>()
-        val path = "/v1/voice-gateway" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<UpdateVoiceGatewayResponse>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun issueVoiceGatewayToken(timeoutMs: Int = 20_000): IssueVoiceGatewayTokenResponse {
-        val query = mutableListOf<String>()
-        val path = "/v1/voice-gateway/token" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<IssueVoiceGatewayTokenResponse>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun revokeVoiceGatewayToken(timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/voice-gateway/token" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val path = "/v1/rescue-connection" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         boundary.send("DELETE", path, null, timeoutMs)
     }
 
-    suspend fun streamVoiceGatewayEvents(`calls`: String? = null, timeoutMs: Int = 20_000): HttpRequestData {
+    suspend fun revokeOneRescueConnection(`id`: String, timeoutMs: Int = 20_000): Unit {
         val query = mutableListOf<String>()
-        `calls`?.let { query.add("calls=" + boundary.escape(it)) }
-        val path = "/v1/voice/events" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        return boundary.request("GET", path, null, timeoutMs)
+        val path = "/v1/rescue-connection/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        boundary.send("DELETE", path, null, timeoutMs)
     }
 
-    suspend fun sendSpokenMessage(body: SendSpokenMessageRequest, `username`: String, timeoutMs: Int = 20_000): Execution {
+    suspend fun listRescueTasks(timeoutMs: Int = 20_000): RescueTasks {
         val query = mutableListOf<String>()
-        val path = "/v1/voice/lines/${boundary.escape(`username`)}/messages" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Execution>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun streamVoiceLineEvents(`username`: String, `limit`: Long? = null, `partial`: String? = null, `callId`: String? = null, timeoutMs: Int = 20_000): HttpRequestData {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        `partial`?.let { query.add("partial=" + boundary.escape(it)) }
-        `callId`?.let { query.add("callId=" + boundary.escape(it)) }
-        val path = "/v1/voice/lines/${boundary.escape(`username`)}/events" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        return boundary.request("GET", path, null, timeoutMs)
-    }
-
-    suspend fun getSpokenExecution(`username`: String, `executionId`: String, timeoutMs: Int = 20_000): SpokenExecution {
-        val query = mutableListOf<String>()
-        val path = "/v1/voice/lines/${boundary.escape(`username`)}/executions/${boundary.escape(`executionId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val path = "/v1/rescue-tasks" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<SpokenExecution>(bytes.toString(Charsets.UTF_8))
+        return boundary.json.decodeFromString<RescueTasks>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun startVoiceCall(body: StartVoiceCallRequest, `username`: String, `callId`: String, timeoutMs: Int = 20_000): Unit {
+    suspend fun delegateRescueTask(body: DelegateRescueTaskRequest, `id`: String, timeoutMs: Int = 20_000): RescueDelegated {
         val query = mutableListOf<String>()
-        val path = "/v1/voice/lines/${boundary.escape(`username`)}/calls/${boundary.escape(`callId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        val path = "/v1/rescue-tasks/${boundary.escape(`id`)}/delegate" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueDelegated>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun reportVoiceCall(body: RequestVoiceCallReport, `callId`: String, timeoutMs: Int = 20_000): Unit {
+    suspend fun takeControlRescueTask(body: TakeControlRescueTaskRequest, `id`: String, timeoutMs: Int = 20_000): RescueControlTaken {
         val query = mutableListOf<String>()
-        val path = "/v1/voice/calls/${boundary.escape(`callId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        val path = "/v1/rescue-tasks/${boundary.escape(`id`)}/take-control" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueControlTaken>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun reportVoiceLines(body: ReportVoiceLinesRequest, timeoutMs: Int = 20_000): Unit {
+    suspend fun getRescueTaskLive(`id`: String, timeoutMs: Int = 20_000): RescueLiveTask {
         val query = mutableListOf<String>()
-        val path = "/v1/voice/lines" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        val path = "/v1/rescue-tasks/${boundary.escape(`id`)}/live" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("GET", path, null, timeoutMs)
+        return boundary.json.decodeFromString<RescueLiveTask>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun continueRescueTaskInWorkspace(body: ContinueRescueTaskInWorkspaceRequest, `id`: String, timeoutMs: Int = 20_000): RescueContinuedInWorkspace {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue-tasks/${boundary.escape(`id`)}/continue-in-workspace" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueContinuedInWorkspace>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun getScopedRescueConnection(timeoutMs: Int = 20_000): RescueScopedConnection {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/connection" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("GET", path, null, timeoutMs)
+        return boundary.json.decodeFromString<RescueScopedConnection>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun listRescueBots(timeoutMs: Int = 20_000): RescueBots {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/bots" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("GET", path, null, timeoutMs)
+        return boundary.json.decodeFromString<RescueBots>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun delegateRescueTaskByGliaTaskId(body: DelegateRescueTaskByGliaTaskIdRequest, `gliaTaskId`: String, timeoutMs: Int = 20_000): RescueDelegated {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/delegate" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueDelegated>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun takeControlRescueTaskByGliaTaskId(body: TakeControlRescueTaskByGliaTaskIdRequest, `gliaTaskId`: String, timeoutMs: Int = 20_000): RescueControlTaken {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/take-control" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueControlTaken>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun createRescueTask(body: CreateRescueTaskRequest, timeoutMs: Int = 20_000): RescueCreatedTask {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueCreatedTask>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun getRescueTask(`gliaTaskId`: String, timeoutMs: Int = 20_000): RescueTask {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("GET", path, null, timeoutMs)
+        return boundary.json.decodeFromString<RescueTask>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun uploadRescueArtifact(body: ByteArray, `gliaTaskId`: String, `name`: String, timeoutMs: Int = 20_000): RescueArtifact {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/artifacts/${boundary.escape(`name`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("PUT", path, body, timeoutMs)
+        return boundary.json.decodeFromString<RescueArtifact>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun downloadRescueArtifact(`gliaTaskId`: String, `name`: String, timeoutMs: Int = 20_000): ByteArray {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/artifacts/${boundary.escape(`name`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        return boundary.send("GET", path, null, timeoutMs)
+    }
+
+    suspend fun completeRescueTask(body: CompleteRescueTaskRequest, `gliaTaskId`: String, timeoutMs: Int = 20_000): RescueCompletedTask {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/complete" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<RescueCompletedTask>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun markRescueTaskRestored(`gliaTaskId`: String, timeoutMs: Int = 20_000): RescueRestoredTask {
+        val query = mutableListOf<String>()
+        val path = "/v1/rescue/tasks/${boundary.escape(`gliaTaskId`)}/restored" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, null, timeoutMs)
+        return boundary.json.decodeFromString<RescueRestoredTask>(bytes.toString(Charsets.UTF_8))
     }
 
     suspend fun listGithubApps(timeoutMs: Int = 20_000): ListGithubAppsResponse {
@@ -364,34 +419,6 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<UpdateWebSearchResponse>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun getJudgeModel(timeoutMs: Int = 20_000): JudgeModel {
-        val query = mutableListOf<String>()
-        val path = "/v1/judge-model" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<JudgeModel>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateJudgeModel(body: UpdateJudgeModelRequest, timeoutMs: Int = 20_000): JudgeModel {
-        val query = mutableListOf<String>()
-        val path = "/v1/judge-model" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<JudgeModel>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getVisionModel(timeoutMs: Int = 20_000): VisionModel {
-        val query = mutableListOf<String>()
-        val path = "/v1/vision-model" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<VisionModel>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateVisionModel(body: UpdateVisionModelRequest, timeoutMs: Int = 20_000): VisionModel {
-        val query = mutableListOf<String>()
-        val path = "/v1/vision-model" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<VisionModel>(bytes.toString(Charsets.UTF_8))
-    }
-
     suspend fun listAgents(timeoutMs: Int = 20_000): List<AgentPreview> {
         val query = mutableListOf<String>()
         val path = "/v1/agents" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -403,6 +430,26 @@ class ContractOperations(private val boundary: ContractBoundary) {
         val query = mutableListOf<String>()
         val path = "/v1/agents" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<Agent>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun importAgentFolder(body: ImportAgentFolderRequest, timeoutMs: Int = 20_000): Agent {
+        val query = mutableListOf<String>()
+        val path = "/v1/agents/import" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<Agent>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun downloadAgentFolder(`id`: String, timeoutMs: Int = 20_000): ByteArray {
+        val query = mutableListOf<String>()
+        val path = "/v1/agents/${boundary.escape(`id`)}/folder" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        return boundary.send("GET", path, null, timeoutMs)
+    }
+
+    suspend fun updateAgentFolder(body: UpdateAgentFolderRequest, `id`: String, timeoutMs: Int = 20_000): Agent {
+        val query = mutableListOf<String>()
+        val path = "/v1/agents/${boundary.escape(`id`)}/folder" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("PUT", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
         return boundary.json.decodeFromString<Agent>(bytes.toString(Charsets.UTF_8))
     }
 
@@ -463,6 +510,12 @@ class ContractOperations(private val boundary: ContractBoundary) {
         boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
     }
 
+    suspend fun cancelCodingJob(`id`: String, `name`: String, timeoutMs: Int = 20_000): Unit {
+        val query = mutableListOf<String>()
+        val path = "/v1/agents/${boundary.escape(`id`)}/coding-jobs/${boundary.escape(`name`)}/cancel" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        boundary.send("POST", path, null, timeoutMs)
+    }
+
     suspend fun getCodingJobHistory(`id`: String, `name`: String, `limit`: Long? = null, `before`: String? = null, timeoutMs: Int = 20_000): JobHistoryPage {
         val query = mutableListOf<String>()
         `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
@@ -514,6 +567,12 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<DesktopViewer>(bytes.toString(Charsets.UTF_8))
     }
 
+    suspend fun cancelDesktopJob(`id`: String, `name`: String, timeoutMs: Int = 20_000): Unit {
+        val query = mutableListOf<String>()
+        val path = "/v1/agents/${boundary.escape(`id`)}/desktop-jobs/${boundary.escape(`name`)}/cancel" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        boundary.send("POST", path, null, timeoutMs)
+    }
+
     suspend fun getDesktopJobHistory(`id`: String, `name`: String, `limit`: Long? = null, `before`: String? = null, timeoutMs: Int = 20_000): JobHistoryPage {
         val query = mutableListOf<String>()
         `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
@@ -561,37 +620,6 @@ class ContractOperations(private val boundary: ContractBoundary) {
         boundary.send("DELETE", path, null, timeoutMs)
     }
 
-    suspend fun uploadGroupFile(body: ByteArray, `id`: String, `x-file-name`: String, `content-type`: String, timeoutMs: Int = 20_000): UploadFile {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/files" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val headers = mutableMapOf<String, String>()
-        `x-file-name`.let { headers["x-file-name"] = it }
-        `content-type`.let { headers["content-type"] = it }
-        val bytes = boundary.send("POST", path, body, timeoutMs, headers)
-        return boundary.json.decodeFromString<UploadFile>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun listGroupFiles(`id`: String, `before`: String? = null, `limit`: Long? = null, timeoutMs: Int = 20_000): List<LibraryFile> {
-        val query = mutableListOf<String>()
-        `before`?.let { query.add("before=" + boundary.escape(it)) }
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/files" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<LibraryFile>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getGroupFile(`id`: String, `fileId`: String, timeoutMs: Int = 20_000): ByteArray {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/files/${boundary.escape(`fileId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        return boundary.send("GET", path, null, timeoutMs)
-    }
-
-    suspend fun deleteGroupFile(`id`: String, `fileId`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/files/${boundary.escape(`fileId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("DELETE", path, null, timeoutMs)
-    }
-
     suspend fun getAttachment(`id`: String, `entryId`: String, `index`: Long?, timeoutMs: Int = 20_000): ByteArray {
         val query = mutableListOf<String>()
         val path = "/v1/agents/${boundary.escape(`id`)}/attachments/${boundary.escape(`entryId`)}/${boundary.escape(`index`.toString())}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -625,77 +653,6 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.request("GET", path, null, timeoutMs)
     }
 
-    suspend fun listGroupChats(timeoutMs: Int = 20_000): List<GroupChat> {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<GroupChat>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun createGroupChat(body: CreateGroupChatRequest, timeoutMs: Int = 20_000): GroupChat {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<GroupChat>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getGroupChat(`id`: String, timeoutMs: Int = 20_000): GroupChat {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<GroupChat>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateGroupChat(body: UpdateGroupChatRequest, `id`: String, timeoutMs: Int = 20_000): GroupChat {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PATCH", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<GroupChat>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun deleteGroupChat(`id`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("DELETE", path, null, timeoutMs)
-    }
-
-    suspend fun getGroupChatSnapshot(`id`: String, `limit`: Long? = null, timeoutMs: Int = 20_000): GroupChatSnapshot {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/chat" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<GroupChatSnapshot>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getGroupChatHistory(`id`: String, `limit`: Long? = null, `before`: String? = null, timeoutMs: Int = 20_000): TranscriptPage {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        `before`?.let { query.add("before=" + boundary.escape(it)) }
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/history" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<TranscriptPage>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun sendGroupMessage(body: SendGroupMessageRequest, `id`: String, timeoutMs: Int = 20_000): GroupMessageReceipt {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/messages" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<GroupMessageReceipt>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun stopGroupChat(`id`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/stop" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("POST", path, null, timeoutMs)
-    }
-
-    suspend fun streamGroupChatEvents(`id`: String, `limit`: Long? = null, timeoutMs: Int = 20_000): HttpRequestData {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        val path = "/v1/group-chats/${boundary.escape(`id`)}/events" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        return boundary.request("GET", path, null, timeoutMs)
-    }
-
     suspend fun listAgentCredentials(`id`: String, timeoutMs: Int = 20_000): Credentials {
         val query = mutableListOf<String>()
         val path = "/v1/agents/${boundary.escape(`id`)}/credentials" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -722,36 +679,6 @@ class ContractOperations(private val boundary: ContractBoundary) {
         val path = "/v1/agents/${boundary.escape(`id`)}/bot-requests/${boundary.escape(`requestId`)}/decline" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("POST", path, null, timeoutMs)
         return boundary.json.decodeFromString<BotRequest>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun listCallRequests(`id`: String, timeoutMs: Int = 20_000): List<CallRequest> {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/call-requests" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<CallRequest>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun approveCallRequest(`id`: String, `requestId`: String, timeoutMs: Int = 20_000): CallRequest {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/call-requests/${boundary.escape(`requestId`)}/approve" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<CallRequest>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun declineCallRequest(`id`: String, `requestId`: String, timeoutMs: Int = 20_000): CallRequest {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/call-requests/${boundary.escape(`requestId`)}/decline" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<CallRequest>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getCallRequestTranscript(`id`: String, `requestId`: String, `limit`: Long? = null, `before`: String? = null, timeoutMs: Int = 20_000): TranscriptPage {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        `before`?.let { query.add("before=" + boundary.escape(it)) }
-        val path = "/v1/agents/${boundary.escape(`id`)}/call-requests/${boundary.escape(`requestId`)}/transcript" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<TranscriptPage>(bytes.toString(Charsets.UTF_8))
     }
 
     suspend fun saveAgentCredential(body: SaveAgentCredentialRequest, `id`: String, `name`: String, timeoutMs: Int = 20_000): Credential {
@@ -817,93 +744,11 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<List<LoginUse>>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun listAgentHeldActions(`id`: String, timeoutMs: Int = 20_000): List<HeldAction> {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/held-actions" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<HeldAction>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun approveAgentHeldAction(`id`: String, `actionId`: String, timeoutMs: Int = 20_000): HeldAction {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/held-actions/${boundary.escape(`actionId`)}/approve" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<HeldAction>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun declineAgentHeldAction(body: DeclineAgentHeldActionRequest, `id`: String, `actionId`: String, timeoutMs: Int = 20_000): HeldAction {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/held-actions/${boundary.escape(`actionId`)}/decline" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<HeldAction>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun listAgentMemories(`id`: String, timeoutMs: Int = 20_000): List<Memory> {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/memories" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<Memory>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun createAgentMemory(body: CreateAgentMemoryRequest, `id`: String, timeoutMs: Int = 20_000): Memory {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/memories" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Memory>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateAgentMemory(body: UpdateAgentMemoryRequest, `id`: String, `memoryId`: String, timeoutMs: Int = 20_000): Memory? {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/memories/${boundary.escape(`memoryId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PATCH", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Memory?>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun deleteAgentMemory(`id`: String, `memoryId`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/memories/${boundary.escape(`memoryId`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("DELETE", path, null, timeoutMs)
-    }
-
-    suspend fun listSharedMemories(timeoutMs: Int = 20_000): List<Memory> {
-        val query = mutableListOf<String>()
-        val path = "/v1/memories" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<Memory>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun createSharedMemory(body: CreateSharedMemoryRequest, timeoutMs: Int = 20_000): Memory {
-        val query = mutableListOf<String>()
-        val path = "/v1/memories" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Memory>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateSharedMemory(body: UpdateSharedMemoryRequest, `id`: String, timeoutMs: Int = 20_000): Memory? {
-        val query = mutableListOf<String>()
-        val path = "/v1/memories/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PATCH", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Memory?>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun deleteSharedMemory(`id`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/memories/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("DELETE", path, null, timeoutMs)
-    }
-
     suspend fun listAgentSkills(`id`: String, timeoutMs: Int = 20_000): List<SkillPackage> {
         val query = mutableListOf<String>()
         val path = "/v1/agents/${boundary.escape(`id`)}/skills" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("GET", path, null, timeoutMs)
         return boundary.json.decodeFromString<List<SkillPackage>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun createAgentSkill(body: CreateAgentSkillRequest, `id`: String, timeoutMs: Int = 20_000): SkillPackage {
-        val query = mutableListOf<String>()
-        val path = "/v1/agents/${boundary.escape(`id`)}/skills" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<SkillPackage>(bytes.toString(Charsets.UTF_8))
     }
 
     suspend fun updateAgentSkill(body: UpdateAgentSkillRequest, `id`: String, `skillId`: String, timeoutMs: Int = 20_000): SkillPackage? {
@@ -919,26 +764,11 @@ class ContractOperations(private val boundary: ContractBoundary) {
         boundary.send("DELETE", path, null, timeoutMs)
     }
 
-    suspend fun assignSkillBot(body: AssignSkillBotRequest, `id`: String, timeoutMs: Int = 20_000): AssignSkillBotResponse {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}/assignment" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<AssignSkillBotResponse>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun listAgentReviews(`id`: String, `limit`: Long? = null, timeoutMs: Int = 20_000): List<ReviewResult> {
-        val query = mutableListOf<String>()
-        `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
-        val path = "/v1/agents/${boundary.escape(`id`)}/reviews" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<List<ReviewResult>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun listChanges(`limit`: Long? = null, `before`: String? = null, `agentId`: ListChangesAgentId? = null, timeoutMs: Int = 20_000): List<LearnedChange> {
+    suspend fun listChanges(`limit`: Long? = null, `before`: String? = null, `agentId`: String? = null, timeoutMs: Int = 20_000): List<LearnedChange> {
         val query = mutableListOf<String>()
         `limit`?.let { query.add("limit=" + boundary.escape(it.toString())) }
         `before`?.let { query.add("before=" + boundary.escape(it)) }
-        `agentId`?.let { query.add("agentId=" + boundary.escape(it.toString())) }
+        `agentId`?.let { query.add("agentId=" + boundary.escape(it)) }
         val path = "/v1/changes" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("GET", path, null, timeoutMs)
         return boundary.json.decodeFromString<List<LearnedChange>>(bytes.toString(Charsets.UTF_8))
@@ -958,88 +788,12 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<List<ListedSkill>>(bytes.toString(Charsets.UTF_8))
     }
 
-    suspend fun createSkill(body: CreateSkillRequest, timeoutMs: Int = 20_000): Skill {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Skill>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getSkill(`id`: String, timeoutMs: Int = 20_000): SkillPackage {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<SkillPackage>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun updateSkill(body: UpdateSkillRequest, `id`: String, timeoutMs: Int = 20_000): Skill? {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("PATCH", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Skill?>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun deleteSkill(`id`: String, timeoutMs: Int = 20_000): Unit {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        boundary.send("DELETE", path, null, timeoutMs)
-    }
-
-    suspend fun browseSkillRepository(body: BrowseSkillRepositoryRequest, timeoutMs: Int = 20_000): SkillListing {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/github/browse" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<SkillListing>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun installSkills(body: InstallSkillsRequest, timeoutMs: Int = 20_000): List<SkillPackage> {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/github/install" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<List<SkillPackage>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun checkSkillUpdates(timeoutMs: Int = 20_000): SkillCheck {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/updates/check" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<SkillCheck>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getPendingSkillUpdate(`id`: String, timeoutMs: Int = 20_000): PendingSkillUpdate {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}/update" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<PendingSkillUpdate>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun applySkillUpdate(`id`: String, timeoutMs: Int = 20_000): SkillPackage {
-        val query = mutableListOf<String>()
-        val path = "/v1/skills/${boundary.escape(`id`)}/update" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, null, timeoutMs)
-        return boundary.json.decodeFromString<SkillPackage>(bytes.toString(Charsets.UTF_8))
-    }
-
     suspend fun listSchedules(`agentId`: String? = null, timeoutMs: Int = 20_000): List<Schedule> {
         val query = mutableListOf<String>()
         `agentId`?.let { query.add("agentId=" + boundary.escape(it)) }
         val path = "/v1/schedules" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         val bytes = boundary.send("GET", path, null, timeoutMs)
         return boundary.json.decodeFromString<List<Schedule>>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun createSchedule(body: CreateScheduleRequest, timeoutMs: Int = 20_000): Schedule {
-        val query = mutableListOf<String>()
-        val path = "/v1/schedules" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<Schedule>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun previewSchedule(body: PreviewScheduleRequest, timeoutMs: Int = 20_000): SchedulePreview {
-        val query = mutableListOf<String>()
-        val path = "/v1/schedules/preview" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<SchedulePreview>(bytes.toString(Charsets.UTF_8))
     }
 
     suspend fun updateSchedule(body: UpdateScheduleRequest, `id`: String, timeoutMs: Int = 20_000): Schedule? {
@@ -1097,6 +851,13 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<List<Provider>>(bytes.toString(Charsets.UTF_8))
     }
 
+    suspend fun getUsage(timeoutMs: Int = 20_000): Usage {
+        val query = mutableListOf<String>()
+        val path = "/v1/usage" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("GET", path, null, timeoutMs)
+        return boundary.json.decodeFromString<Usage>(bytes.toString(Charsets.UTF_8))
+    }
+
     suspend fun previewReasoning(body: PreviewReasoningRequest, timeoutMs: Int = 20_000): ReasoningPreview {
         val query = mutableListOf<String>()
         val path = "/v1/reasoning/preview" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -1112,6 +873,26 @@ class ContractOperations(private val boundary: ContractBoundary) {
         return boundary.json.decodeFromString<List<Model>>(bytes.toString(Charsets.UTF_8))
     }
 
+    suspend fun startSomaOAuth(body: StartSomaOAuthRequest, timeoutMs: Int = 20_000): StartSomaOAuthResponse {
+        val query = mutableListOf<String>()
+        val path = "/v1/providers/soma/oauth" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
+        return boundary.json.decodeFromString<StartSomaOAuthResponse>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun pollSomaOAuth(`id`: String, timeoutMs: Int = 20_000): PollSomaOAuthResponse {
+        val query = mutableListOf<String>()
+        val path = "/v1/providers/soma/oauth/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        val bytes = boundary.send("POST", path, null, timeoutMs)
+        return boundary.json.decodeFromString<PollSomaOAuthResponse>(bytes.toString(Charsets.UTF_8))
+    }
+
+    suspend fun cancelSomaOAuth(`id`: String, timeoutMs: Int = 20_000): Unit {
+        val query = mutableListOf<String>()
+        val path = "/v1/providers/soma/oauth/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
+        boundary.send("DELETE", path, null, timeoutMs)
+    }
+
     suspend fun putProviderKey(body: PutProviderKeyRequest, `provider`: String, timeoutMs: Int = 20_000): ProviderConfigured {
         val query = mutableListOf<String>()
         val path = "/v1/providers/${boundary.escape(`provider`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
@@ -1123,34 +904,6 @@ class ContractOperations(private val boundary: ContractBoundary) {
         val query = mutableListOf<String>()
         val path = "/v1/providers/${boundary.escape(`provider`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
         boundary.send("DELETE", path, null, timeoutMs)
-    }
-
-    suspend fun startProviderLogin(body: StartProviderLoginRequest, `provider`: String, timeoutMs: Int = 20_000): ProviderLoginSession {
-        val query = mutableListOf<String>()
-        val path = "/v1/providers/${boundary.escape(`provider`)}/login" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<ProviderLoginSession>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun getProviderLogin(`id`: String, timeoutMs: Int = 20_000): ProviderLoginSession {
-        val query = mutableListOf<String>()
-        val path = "/v1/provider-logins/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("GET", path, null, timeoutMs)
-        return boundary.json.decodeFromString<ProviderLoginSession>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun cancelProviderLogin(`id`: String, timeoutMs: Int = 20_000): ProviderLoginSession {
-        val query = mutableListOf<String>()
-        val path = "/v1/provider-logins/${boundary.escape(`id`)}" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("DELETE", path, null, timeoutMs)
-        return boundary.json.decodeFromString<ProviderLoginSession>(bytes.toString(Charsets.UTF_8))
-    }
-
-    suspend fun answerProviderLogin(body: AnswerProviderLoginRequest, `id`: String, timeoutMs: Int = 20_000): ProviderLoginSession {
-        val query = mutableListOf<String>()
-        val path = "/v1/provider-logins/${boundary.escape(`id`)}/responses" + if (query.isEmpty()) "" else "?" + query.joinToString("&")
-        val bytes = boundary.send("POST", path, boundary.json.encodeToString(body).toByteArray(Charsets.UTF_8), timeoutMs)
-        return boundary.json.decodeFromString<ProviderLoginSession>(bytes.toString(Charsets.UTF_8))
     }
 
     suspend fun listPasswordManagers(timeoutMs: Int = 20_000): PasswordManagers {

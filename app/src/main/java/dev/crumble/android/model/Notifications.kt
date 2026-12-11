@@ -51,11 +51,11 @@ fun notification(forEvent: ActivityEvent, inContext: NotificationContext): Notif
     return when (forEvent.type) {
         "reply" -> {
             if (forEvent.origin == "bot") return null
-            val chat = forEvent.groupId?.let { Route.GroupChat(it) } ?: Route.AgentChat(forEvent.agentId)
+            val chat = Route.AgentChat(forEvent.agentId)
             if (inContext.appActive && inContext.route == chat) return null
             val text = preview(forEvent.preview ?: "")
             NotificationNote(
-                title = if (forEvent.groupId != null) "${forEvent.agentName} in ${forEvent.groupName?.nilIfEmpty ?: "a group"}" else forEvent.agentName,
+                title = forEvent.agentName,
                 body = text.ifEmpty { "Replied" },
             )
         }
@@ -98,7 +98,7 @@ class AndroidReplyNotifier(
     }
 
     override fun post(event: ActivityEvent, title: String, body: String) {
-        val chat = event.groupId ?: event.agentId
+        val chat = event.agentId
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return
@@ -107,7 +107,6 @@ class AndroidReplyNotifier(
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_AGENT_ID, event.agentId)
-            putExtra(EXTRA_GROUP_ID, event.groupId)
             putExtra(EXTRA_SERVER_ID, event.serverId)
             putExtra(EXTRA_CONNECTION_ID, connectionIdentity())
             data = Uri.Builder().scheme("crumble-notification").authority("reply")
@@ -138,7 +137,6 @@ class AndroidReplyNotifier(
     companion object {
         const val CHANNEL_ID = "crumble_replies"
         const val EXTRA_AGENT_ID = "dev.crumble.android.AGENT_ID"
-        const val EXTRA_GROUP_ID = "dev.crumble.android.GROUP_ID"
         const val EXTRA_SERVER_ID = "dev.crumble.android.SERVER_ID"
         const val EXTRA_CONNECTION_ID = "dev.crumble.android.CONNECTION_ID"
     }
