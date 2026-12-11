@@ -613,19 +613,8 @@ data class CompleteGithubAppSignInRequest(
 )
 
 @Serializable
-data class CompleteRescueTaskRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sessionId`: OptionalField<String?> = OptionalField.Absent,
-)
-
-@Serializable
 data class ConnectPasswordManagerRequest(
     val `token`: String,
-)
-
-@Serializable
-data class ContinueRescueTaskInWorkspaceRequest(
-    val `botId`: String,
 )
 
 @Serializable
@@ -787,23 +776,6 @@ data class CreateMcpServerRequestTokenReference(
 )
 
 @Serializable
-data class CreateRescueTaskRequest(
-    val `gliaTaskId`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `title`: OptionalField<String?> = OptionalField.Absent,
-    val `repo`: String,
-    val `branch`: String,
-    val `baseRev`: String,
-    val `cwd`: String,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sessionId`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `worktree`: OptionalField<String?> = OptionalField.Absent,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `sandboxId`: OptionalField<String?> = OptionalField.Absent,
-)
-
-@Serializable
 data class CreatedInvite(
     val `id`: String,
     val `createdAt`: String,
@@ -852,22 +824,6 @@ data class CredentialUse(
 data class Credentials(
     val `credentials`: List<Credential>,
     val `requests`: List<CredentialRequest>,
-)
-
-@Serializable
-data class DelegateRescueTaskByGliaTaskIdRequest(
-    val `botId`: String,
-    val `expectedEpoch`: Long,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `instruction`: OptionalField<String> = OptionalField.Absent,
-)
-
-@Serializable
-data class DelegateRescueTaskRequest(
-    val `botId`: String,
-    val `expectedEpoch`: Long,
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `instruction`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable
@@ -1131,12 +1087,6 @@ data class ImportAgentFolderRequestFilesItem(
 data class Invite(
     val `id`: String,
     val `createdAt`: String,
-)
-
-@Serializable
-data class IssueRescueConnectionTokenRequest(
-    @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val `label`: OptionalField<String> = OptionalField.Absent,
 )
 
 @Serializable(with = JobHistoryItemCodec::class)
@@ -1651,161 +1601,6 @@ data class ReplyEvent(
     val `executionId`: String? = null,
     val `jobName`: String? = null,
     val `waitingFor`: String? = null,
-)
-
-@Serializable
-data class RescueArtifact(
-    val `name`: String,
-    val `sha256`: String,
-    val `size`: Long,
-)
-
-@Serializable
-data class RescueBot(
-    val `id`: String,
-    val `name`: String,
-)
-
-@Serializable
-data class RescueBots(
-    val `bots`: List<RescueBot>,
-)
-
-@Serializable
-data class RescueCompletedTask(
-    val `id`: String,
-    val `gliaTaskId`: String,
-    val `saveState`: String,
-    val `savedAt`: String,
-    val `driver`: String,
-    val `execution`: String,
-)
-
-@Serializable
-data class RescueConnection(
-    val `id`: String,
-    val `label`: String,
-    val `issuedAt`: String,
-)
-
-@Serializable
-data class RescueConnectionStatus(
-    val `connected`: Boolean,
-    val `connectionId`: String?,
-    val `issuedAt`: String?,
-    val `connections`: List<RescueConnection>,
-)
-
-@Serializable
-data class RescueConnectionToken(
-    val `token`: String,
-    val `connectionId`: String,
-    val `issuedAt`: String,
-)
-
-@Serializable
-data class RescueContinuedInWorkspace(
-    val `id`: String,
-    val `gliaTaskId`: String,
-    val `execution`: String,
-    val `pendingExecution`: String?,
-    val `botId`: String,
-    val `driver`: String,
-    val `controlEpoch`: Long,
-)
-
-@Serializable
-data class RescueControlTaken(
-    val `id`: String,
-    val `driver`: String,
-    val `controlEpoch`: Long,
-)
-
-@Serializable
-data class RescueCreatedTask(
-    val `id`: String,
-    val `gliaTaskId`: String,
-    val `uploadToken`: String,
-    val `controlToken`: String,
-    val `driver`: String,
-    val `controlEpoch`: Double,
-    val `execution`: String,
-    val `saveState`: String,
-)
-
-@Serializable
-data class RescueDelegated(
-    val `id`: String,
-    val `driver`: String,
-    val `botId`: String,
-    val `controlEpoch`: Long,
-)
-
-@Serializable
-data class RescueEpochConflict(
-    val `error`: String,
-    val `driver`: String,
-    val `controlEpoch`: Long,
-)
-
-@Serializable
-data class RescueLiveTask(
-    val `connected`: Boolean,
-    val `driver`: String,
-    val `controlEpoch`: Long,
-    val `state`: JsonElement? = null,
-)
-
-@Serializable
-data class RescueRestoredTask(
-    val `id`: String,
-    val `gliaTaskId`: String,
-    val `execution`: String,
-    val `restoredAt`: String,
-)
-
-@Serializable
-data class RescueSandboxLost(
-    val `error`: String,
-)
-
-@Serializable
-data class RescueScopedConnection(
-    val `connectionId`: String,
-    val `status`: String,
-    val `issuedAt`: String,
-)
-
-@Serializable
-data class RescueTask(
-    val `id`: String,
-    val `connectionId`: String?,
-    val `gliaTaskId`: String,
-    val `title`: String?,
-    val `repo`: String,
-    val `branch`: String,
-    val `baseRev`: String,
-    val `cwd`: String,
-    val `sessionId`: String?,
-    val `worktree`: String?,
-    val `sandboxId`: String?,
-    val `taskState`: String,
-    val `saveState`: String,
-    val `execution`: String,
-    val `driver`: String,
-    val `botId`: String?,
-    val `botConversationId`: String?,
-    val `controlEpoch`: Long,
-    val `savedAt`: String?,
-    val `restoredAt`: String?,
-    val `createdAt`: String,
-    val `updatedAt`: String,
-    val `artifacts`: List<RescueArtifact>,
-)
-
-@Serializable
-data class RescueTasks(
-    val `tasks`: List<RescueTask>,
 )
 
 @Serializable
@@ -2589,16 +2384,6 @@ data class StartSomaOAuthResponse(
     val `verificationUri`: String,
     val `expiresAt`: Double,
     val `interval`: Double,
-)
-
-@Serializable
-data class TakeControlRescueTaskByGliaTaskIdRequest(
-    val `expectedEpoch`: Long,
-)
-
-@Serializable
-data class TakeControlRescueTaskRequest(
-    val `expectedEpoch`: Long,
 )
 
 @Serializable(with = TranscriptBlockCodec::class)
