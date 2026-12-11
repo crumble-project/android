@@ -65,6 +65,7 @@ import dev.crumble.android.model.JobKind
 import dev.crumble.android.model.JobPanel
 import dev.crumble.android.model.JobRef
 import dev.crumble.android.model.JobSummary
+import dev.crumble.android.model.matches
 import dev.crumble.android.model.jobWorking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,7 +109,7 @@ private fun JobRow(kind: JobKind, name: String, subtitle: String, working: Boole
 /** A job in the chat; the job list's status wins over the one its tool result reported. */
 @Composable
 fun JobCard(model: AppModel, job: JobRef) {
-    val status = model.jobs.firstOrNull { it.name == job.name }?.status ?: job.status
+    val status = model.jobs.firstOrNull { it.ref.matches(job) }?.status ?: job.status
     JobRow(job.kind, job.name, job.kind.label, jobWorking(status), groupedShape(0, 1)) { model.openJob(job) }
 }
 
@@ -157,7 +158,7 @@ fun JobListDialog(model: AppModel) {
     val onClose = { model.closeJobList() }
     JobDialog(onClose = onClose, title = { Text("Jobs") }) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            model.selectedAgent?.takeIf { "desktop" in it.tools.orEmpty() }?.let { bot ->
+            model.selectedAgent?.takeIf { model.desktopAvailable }?.let { bot ->
                 DesktopPreviewSection(model, bot.id)
             }
             LazyColumn(
@@ -296,7 +297,7 @@ private val BLOCK_GAP = 13.dp
 @Composable
 fun JobPanelDialog(model: AppModel, panel: JobPanel) {
     val job = panel.job
-    val current = model.jobs.firstOrNull { it.ref == job }
+    val current = model.jobs.firstOrNull { it.ref.matches(job) }
     val working = jobWorking(current?.status)
     val items = panel.items
     JobDialog(
@@ -320,9 +321,6 @@ fun JobPanelDialog(model: AppModel, panel: JobPanel) {
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-            }
-            current?.question?.let { question ->
-                Box(modifier = Modifier.padding(16.dp)) { JobQuestionAnswer(model, job.name, question) }
             }
             // Reverse layout keeps the newest step in view as the job works.
             LazyColumn(

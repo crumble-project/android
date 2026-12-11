@@ -35,6 +35,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -55,8 +56,8 @@ private class Scripted : HttpTransport {
         responses["GET /v1/agents/a2/chat?limit=5"] = 200 to snapshotFixture(ChatSnapshot(agentId = "a2", status = "idle"))
         responses["GET /v1/agents"] = 200 to "[${agentFixture("a1", "Ada")},${agentFixture("a2", "Kev")}]"
         responses["GET /v1/memories"] = 200 to "[]"
-        responses["GET /v1/agents/a1/memories"] = 200 to "[]"
-        responses["GET /v1/agents/a2/memories"] = 200 to "[]"
+        responses["GET /v1/agents/a1"] = 200 to agentFixture("a1", "Ada")
+        responses["GET /v1/agents/a2"] = 200 to agentFixture("a2", "Kev")
         responses[SEND] = 202 to executionFixture
         responses["POST /v1/agents/a1/files"] = 201 to uploadedFileFixture()
     }
@@ -243,6 +244,76 @@ class DraftsAndReadsTests {
     }
 
     @Test
+    fun aTimedOutPostDoesNotReportAMessageTheSnapshotConfirmed() = scenario {
+        val transport = Scripted().apply { responses[SEND] = 500 to BUSY }
+        val gate = transport.hold(SEND)
+        val model = model(transport)
+        openChat(model)
+        model.draft = "arrived anyway"
+        model.sendMessage()
+        runCurrent()
+        val requestID = transport.requestIDs().single()
+        model.applySnapshot(ChatSnapshot(
+            agentId = "a1", status = "idle",
+            messages = listOf(Message(id = "a1:1:0", entryId = "a1:1", role = "user", content = JsonPrimitive("arrived anyway"), requestId = requestID)),
+        ))
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("", model.errorText)
+        assertEquals("", model.draft)
+        assertEquals(MessageDeliveryState.confirmed, model.messages.single().deliveryState)
+        assertEquals(requestID, model.messages.single().requestId)
+    }
+
+    @Test
+    fun failedBotHistoryCanRetryAndPrependsOlderRowsWithoutDuplicates() = scenario {
+        val recent = Message(id = "a1:2:0", entryId = "a1:2", role = "user", content = JsonPrimitive("recent"))
+        val transport = Scripted().apply {
+            responses["GET /v1/agents/a1/chat?limit=5"] = 200 to snapshotFixture(ChatSnapshot(
+                agentId = "a1", status = "idle", messages = listOf(recent), hasMore = true, oldestEntryId = "a1:2",
+            ))
+        }
+        val model = model(transport)
+        openChat(model)
+        val history = "GET /v1/agents/a1/chat/history?limit=100&before=a1%3A2"
+        transport.responses[history] = 500 to BUSY
+        model.loadOlder()
+        assertTrue(model.loadingOlder)
+        runCurrent()
+        assertEquals(false, model.loadingOlder)
+        assertEquals(listOf(recent), model.messages)
+        assertEquals("busy", model.errorText)
+        transport.responses[history] = 200 to """{"messages":[{"id":"a1:1:0","entryId":"a1:1","role":"user","content":"older","replyReferences":[]},{"id":"a1:2:0","entryId":"a1:2","role":"user","content":"recent","replyReferences":[]}],"hasMore":false,"oldestEntryId":"a1:1"}"""
+        model.loadOlder()
+        runCurrent()
+        assertEquals(2, transport.sent(history).size)
+        assertEquals(listOf("a1:1:0", "a1:2:0"), model.messages.map { it.id })
+        assertEquals(false, model.loadingOlder)
+        assertEquals(false, model.hasMore)
+        assertEquals("a1:1", model.oldestEntryID)
+        assertEquals("", model.errorText)
+    }
+
+    @Test
+    fun stoppingABotShowsPendingAndReportsFailure() = scenario {
+        val transport = Scripted()
+        val stop = "POST /v1/agents/a1/abort"
+        transport.responses[stop] = 500 to BUSY
+        val gate = transport.hold(stop)
+        val model = model(transport)
+        openChat(model)
+        model.abortChat()
+        assertEquals("Stopping…", model.notice)
+        assertTrue("abort:a1" in model.pendingMutations)
+        runCurrent()
+        assertEquals(1, transport.sent(stop).size)
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(model.pendingMutations.isEmpty())
+        assertEquals("busy", model.errorText)
+    }
+
+    @Test
     fun aSnapshotConfirmingAFailedSendClearsTheRestoredDraft() = scenario {
         val transport = Scripted().apply { responses[SEND] = 500 to BUSY }
         val model = model(transport)
@@ -313,98 +384,61 @@ class DraftsAndReadsTests {
     // Panel reads
 
     @Test
-    fun aPageLoadsDuringAnUnrelatedSlowSave() = scenario {
+    fun aMemoryPageLoadsDuringAnUnrelatedSlowSave() = scenario {
         val transport = Scripted().apply {
-            responses["GET /v1/memories"] = 200 to "[${memoryFixture("m1", "Fresh")}]"
+            responses["GET /v1/agents/a2"] = 200 to agentFixture("a2", "Kev", memory = "Fresh")
             responses["PATCH /v1/agents/a1"] = 200 to agentFixture("a1", "Ada")
             hold("PATCH /v1/agents/a1")
         }
         val model = model(transport)
-        model.agents = listOf(Agent(id = "a1", name = "Ada", provider = "openai", model = "gpt", tools = listOf("memory")))
+        model.agents = listOf(Agent(id = "a1", name = "Ada", provider = "openai", model = "gpt"))
         model.openEditor("a1")
         model.saveAgentEditor()
         runCurrent()
         assertTrue(model.pendingMutations.isNotEmpty())
-
         model.openPanel(Route.Memory)
         runCurrent()
-
-        assertEquals(listOf("Fresh"), model.sharedMemories.map { it.content })
+        assertEquals("Fresh", model.agents.single { it.id == "a2" }.memory)
     }
 
     @Test
-    fun aReadKeepsOnlyTheRecordsBeingChanged() = scenario {
+    fun aProfileReadPreservesPendingMemoryAndRefreshesOtherBots() = scenario {
         val transport = Scripted().apply {
-            responses["GET /v1/memories"] = 200 to "[${memoryFixture("edited", "Server")},${memoryFixture("deleted", "Server")},${memoryFixture("other", "Fresh")}]"
-            responses["PATCH /v1/memories/edited"] = 200 to memoryFixture("edited", "Mine")
-            hold("PATCH /v1/memories/edited")
-            hold("DELETE /v1/memories/deleted")
+            responses["GET /v1/agents/a1"] = 200 to agentFixture("a1", "Ada", memory = "Server")
+            responses["GET /v1/agents/a2"] = 200 to agentFixture("a2", "Kev", memory = "Fresh")
+            hold("PATCH /v1/agents/a1")
         }
         val model = model(transport)
-        model.route = Route.Memory
-        model.sharedMemories = listOf(
-            Memory(id = "edited", content = "Before"),
-            Memory(id = "deleted", content = "Before"),
-            Memory(id = "other", content = "Stale"),
-        )
-        model.memoryDraft = MemoryDraft(memoryID = "edited", content = "Mine")
+        model.agents = listOf(Agent(id = "a1", memory = "Before"), Agent(id = "a2", memory = "Stale"))
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Mine")
         model.saveMemory()
-        model.deleteMemory("deleted")
         runCurrent()
-
         model.openPanel(Route.Memory)
         runCurrent()
-
-        assertEquals(listOf("edited" to "Mine", "other" to "Fresh"), model.sharedMemories.map { it.id to it.content })
+        assertEquals(listOf("Mine", "Fresh"), model.agents.map { it.memory })
     }
 
     @Test
-    fun aReadOverlappingAConfirmedChangeFetchesAgain() = scenario {
+    fun aProfileReadOverlappingAConfirmedMemorySaveFetchesAgain() = scenario {
         val transport = Scripted().apply {
-            responses["POST /v1/memories"] = 200 to memoryFixture("m1", "Saved")
+            responses["PATCH /v1/agents/a1"] = 200 to agentFixture("a1", "Ada", memory = "Saved")
         }
         val model = model(transport)
-        model.route = Route.Memory
-        val read = transport.hold("GET /v1/memories")
+        model.agents = listOf(Agent(id = "a1", memory = "Before"))
+        val read = transport.hold("GET /v1/agents/a1")
         model.openPanel(Route.Memory)
         runCurrent()
-
-        model.memoryDraft = MemoryDraft(memoryID = "", content = "Saved")
+        model.openMemoryForm("a1", "a1")
+        model.memoryDraft = model.memoryDraft!!.copy(content = "Saved")
         model.saveMemory()
         runCurrent()
-        assertEquals(listOf("m1"), model.sharedMemories.map { it.id })
-
-        val second = transport.hold("GET /v1/memories")
+        assertEquals("Saved", model.agents.single().memory)
+        transport.responses["GET /v1/agents/a1"] = 200 to agentFixture("a1", "Ada", memory = "Saved")
         read.complete(Unit)
         runCurrent()
-        assertEquals(2, transport.sent("GET /v1/memories").size)
-        assertEquals(listOf("m1"), model.sharedMemories.map { it.id })
-
-        transport.responses["GET /v1/memories"] = 200 to "[${memoryFixture("m1", "Saved")},${memoryFixture("m2", "Another client")}]"
-        second.complete(Unit)
-        runCurrent()
-        assertEquals(listOf("m1", "m2"), model.sharedMemories.map { it.id })
-    }
-
-    @Test
-    fun aCreateSeenByAReadBeforeItsSaveAnswersShowsOnce() = scenario {
-        val transport = Scripted().apply {
-            responses["POST /v1/memories"] = 200 to memoryFixture("m1", "Saved")
-            responses["GET /v1/memories"] = 200 to "[${memoryFixture("m1", "Saved")}]"
-        }
-        val save = transport.hold("POST /v1/memories")
-        val model = model(transport)
-        model.route = Route.Memory
-        model.memoryDraft = MemoryDraft(memoryID = "", content = "Saved")
-        model.saveMemory()
-        runCurrent()
-
-        model.openPanel(Route.Memory)
-        runCurrent()
-        save.complete(Unit)
-        runCurrent()
-
-        assertEquals(listOf("m1"), model.sharedMemories.map { it.id })
+        assertEquals(2, transport.sent("GET /v1/agents/a1").size)
+        assertEquals("Saved", model.agents.first().memory)
     }
 
     @Test
@@ -418,27 +452,25 @@ class DraftsAndReadsTests {
         model.route = Route.Tasks
         model.agents = listOf(Agent(id = "a1", name = "Ada"))
         model.schedules = listOf(scheduleOf("s1", "Before"))
-        model.openTaskForm("s1")
-        model.taskDraft = model.taskDraft!!.copy(name = "Mine")
-        model.allowTaskSave()
-        model.saveTask()
+        model.toggleSchedule("s1")
         runCurrent()
 
         model.openPanel(Route.Tasks)
         runCurrent()
 
-        assertEquals(listOf("Mine", "Fresh"), model.schedules.map { it.name })
+        assertFalse(model.schedules.first().enabled)
+        assertEquals("Fresh", model.schedules.last().name)
     }
 
     @Test
     fun refreshingDuringAnUnrelatedSaveStillLoadsBots() = scenario {
         val transport = Scripted().apply {
-            responses["PATCH /v1/memories/m1"] = 200 to memoryFixture("m1", "Mine")
-            hold("PATCH /v1/memories/m1")
+            responses["PATCH /v1/agents/a1"] = 200 to agentFixture("a1", memory = "Mine")
+            hold("PATCH /v1/agents/a1")
         }
         val model = model(transport)
-        model.sharedMemories = listOf(Memory(id = "m1", content = "Before"))
-        model.memoryDraft = MemoryDraft(memoryID = "m1", content = "Mine")
+        model.agents = listOf(Agent(id = "a1", memory = "Before"))
+        model.memoryDraft = MemoryDraft(memoryID = "a1", agentID = "a1", content = "Mine")
         model.saveMemory()
         runCurrent()
 
@@ -517,16 +549,13 @@ class DraftsAndReadsTests {
     }
 
     @Test
-    fun aFailedTaskSaveKeepsTheTaskInPlace() = scenario {
+    fun aFailedTaskToggleKeepsTheTaskInPlace() = scenario {
         val transport = Scripted().apply { responses["PATCH /v1/schedules/s1"] = 500 to BUSY }
         val model = model(transport)
         model.route = Route.Tasks
         model.agents = listOf(Agent(id = "a1", name = "Ada"))
         model.schedules = listOf(scheduleOf("s1"), scheduleOf("s2"))
-        model.openTaskForm("s1")
-        model.taskDraft = model.taskDraft!!.copy(name = "Renamed")
-        model.allowTaskSave()
-        model.saveTask()
+        model.toggleSchedule("s1")
         runCurrent()
 
         assertEquals(listOf("s1", "s2"), model.schedules.map { it.id })
@@ -564,17 +593,17 @@ class DraftsAndReadsTests {
     @Test
     fun aSaveThatCannotStartKeepsItsForm() = scenario {
         val transport = Scripted().apply {
-            responses["PATCH /v1/memories/m1"] = 200 to memoryFixture("m1", "First")
-            hold("PATCH /v1/memories/m1")
+            responses["PATCH /v1/agents/a1"] = 200 to agentFixture("a1", memory = "First")
+            hold("PATCH /v1/agents/a1")
         }
         val model = model(transport)
         model.route = Route.Memory
-        model.sharedMemories = listOf(Memory(id = "m1", content = "Before"))
-        model.memoryDraft = MemoryDraft(memoryID = "m1", content = "First")
+        model.agents = listOf(Agent(id = "a1", memory = "Before"))
+        model.memoryDraft = MemoryDraft(memoryID = "a1", agentID = "a1", content = "First")
         model.saveMemory()
         runCurrent()
 
-        val second = MemoryDraft(memoryID = "m1", content = "Second")
+        val second = MemoryDraft(memoryID = "a1", agentID = "a1", content = "Second")
         model.memoryDraft = second
         model.saveMemory()
 
@@ -598,12 +627,12 @@ class DraftsAndReadsTests {
     }
 
     @Test
-    fun mentionsNeedOnlyTheDelegateTool() {
-        val ada = Agent(id = "a1", name = "Ada", tools = listOf("delegate"), delegates = emptyList())
+    fun mentionsOfferOtherEnabledBotsWithoutLegacyDelegateTools() {
+        val ada = Agent(id = "a1", name = "Ada", tools = emptyList(), delegates = emptyList())
         val kev = Agent(id = "a2", name = "Kev", enabled = true)
         val asleep = Agent(id = "a3", name = "Zed", enabled = false)
 
         assertEquals(listOf(kev), mentionableBots(ada, listOf(ada, kev, asleep)))
-        assertTrue(mentionableBots(ada.copy(tools = listOf("web")), listOf(ada, kev)).isEmpty())
+        assertEquals(listOf(kev), mentionableBots(ada.copy(tools = listOf("delegate")), listOf(ada, kev)))
     }
 }

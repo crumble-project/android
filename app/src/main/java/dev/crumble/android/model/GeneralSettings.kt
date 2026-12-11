@@ -3,6 +3,10 @@ package dev.crumble.android.model
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import dev.crumble.android.network.APIClient
 
 enum class ThemeChoice(val value: String, val label: String) {
     System("system", "System"),
@@ -29,15 +33,31 @@ fun webSettingsURL(baseURL: String, page: String? = null): String? {
     return "$origin/settings" + page?.let { "/$it" }.orEmpty()
 }
 
-enum class AccountMode { SignIn, SignUp }
+const val NATIVE_AUTH_CALLBACK = "ng.crumbli.android:/auth/callback"
 
-fun canCreateAccount(name: String, email: String, password: String) =
-    name.isNotBlank() && email.isNotBlank() && password.isNotEmpty()
+/** In-memory only: a process restart must start a fresh sign-in. */
+internal class NativeSignIn(val serverURL: String) {
+    private val encoder = Base64.getUrlEncoder().withoutPadding()
+    private fun random() = encoder.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
+    val state = random()
+    val codeVerifier = random()
+    var exchanging = false
+    val browserURL: String
+        get() {
+            val challenge = encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(codeVerifier.toByteArray(StandardCharsets.US_ASCII)))
+            return "$serverURL/api/auth/native/start?redirect_uri=${APIClient.escape(NATIVE_AUTH_CALLBACK)}&state=$state&code_challenge=$challenge"
+        }
 
-/** The token in a pasted invite link, or the text itself when it's the bare code. */
-fun inviteToken(text: String): String {
-    val trimmed = text.trim()
-    val query = runCatching { URI(trimmed).rawQuery }.getOrNull().orEmpty()
-    val token = query.split("&").firstOrNull { it.startsWith("invite=") }?.removePrefix("invite=")
-    return token?.let { URLDecoder.decode(it, StandardCharsets.UTF_8.name()) } ?: trimmed
+    fun callbackCode(url: String): String? = runCatching {
+        val uri = URI(url)
+        require(uri.scheme == "ng.crumbli.android" && uri.rawAuthority == null && uri.rawPath == "/auth/callback" && uri.rawFragment == null)
+        val pairs = uri.rawQuery.orEmpty().split("&").map {
+            val parts = it.split("=", limit = 2)
+            require(parts.size == 2)
+            URLDecoder.decode(parts[0], "UTF-8") to URLDecoder.decode(parts[1], "UTF-8")
+        }
+        require(pairs.size == 2 && pairs.map { it.first }.toSet() == setOf("code", "state"))
+        require(pairs.single { it.first == "state" }.second == state)
+        pairs.single { it.first == "code" }.second.takeIf { it.isNotBlank() }
+    }.getOrNull()
 }

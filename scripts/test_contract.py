@@ -25,7 +25,7 @@ class ContractTests(unittest.TestCase):
 
     def test_rejects_manual_edits_and_unexpected_files(self):
         original = contract.GENERATED
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(dir=ROOT / "build") as temporary:
             output = pathlib.Path(temporary) / "generated"
             shutil.copytree(original, output)
             contract.GENERATED = output
@@ -64,24 +64,24 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("SnapshotEventPayloadTranscriptBlock", source)
         self.assertIn("data class Variant3(val value: JobStepItem) : JobHistoryItem()", source)
 
-    def test_group_snapshot_is_copied_and_projected(self):
-        self.assertIn("group-chat-snapshot.schema.json", contract.ASSETS)
-        event = json.loads((ROOT / "contract/assets/group-chat-snapshot.schema.json").read_text())
-        projection = json.loads((contract.GENERATED / "event-projection.json").read_text())["components"]["schemas"]
-        snapshot = projection["GroupSnapshotEventPayload"]
-        self.assertEqual(event["required"], snapshot["required"])
-        self.assertEqual("#/components/schemas/TranscriptBlock", snapshot["properties"]["messages"]["items"]["properties"]["blocks"]["items"]["$ref"])
+    def test_transcript_file_variants_preserve_deleted_files(self):
         source = (contract.GENERATED / "ContractModels.kt").read_text()
-        message = source.split("data class GroupSnapshotEventPayloadMessagesItem(", 1)[1].split("\n)", 1)[0]
-        self.assertIn("val `blocks`: List<TranscriptBlock>? = null", message)
-        self.assertIn("val `files`: List<GroupSnapshotEventPayloadMessagesItemFilesItem>? = null", message)
-        self.assertNotIn("GroupSnapshotEventPayloadTranscriptBlock", source)
-        for name in ("TranscriptMessageFilesItem", "SnapshotEventPayloadMessagesItemFilesItem", "GroupSnapshotEventPayloadMessagesItemFilesItem"):
+        for name in ("TranscriptMessageFilesItem", "SnapshotEventPayloadMessagesItemFilesItem"):
             with self.subTest(name=name):
                 self.assertIn("sealed class " + name, source)
                 deleted = source.split("data class " + name + "Variant2(", 1)[1].split("\n)", 1)[0]
                 self.assertIn("val `id`: String", deleted)
                 self.assertIn("val `deleted`: Boolean", deleted)
+
+    def test_projected_events_match_the_source_artifact_set(self):
+        projection = json.loads((contract.GENERATED / "event-projection.json").read_text())["components"]["schemas"]
+        for name, filename in (("PinsEventPayload", "pins-event.schema.json"), ("BotStatusEventPayload", "bot-status-event.schema.json"), ("DesktopControlEventPayload", "desktop-control.schema.json")):
+            with self.subTest(name=name):
+                event = json.loads((ROOT / "contract/assets" / filename).read_text())
+                self.assertEqual(event, projection[name])
+        self.assertNotIn("GroupSnapshotEventPayload", projection)
+        document = json.loads((ROOT / "contract/assets/openapi.json").read_text())
+        self.assertFalse(any("group" in path for path in document["paths"]))
 
     def operation_source(self, operation):
         document = {"components": {"schemas": {}}, "paths": {"/files": {"post": dict(operationId="uploadFile", **operation)}}}
@@ -127,6 +127,12 @@ class ContractTests(unittest.TestCase):
         self.assertIn('return boundary.send("POST", path, null, timeoutMs)', source)
         self.assertNotIn('decodeFromString', source)
         self.assertNotIn('headers', source)
+
+    def test_tar_archive_download_returns_unmodified_bytes(self):
+        source = self.operation_source({"responses": {"200": {"content": {"application/x-tar": {"schema": {"type": "string", "format": "binary"}}}}}})
+        self.assertIn('suspend fun uploadFile(timeoutMs: Int = 20_000): ByteArray', source)
+        self.assertIn('return boundary.send("POST", path, null, timeoutMs)', source)
+        self.assertNotIn('decodeFromString', source)
 
     def test_unsupported_schema_fails_closed(self):
         instance = generator.Generator({"components": {"schemas": {}}, "paths": {}})

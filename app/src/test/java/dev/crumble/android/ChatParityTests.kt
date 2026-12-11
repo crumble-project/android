@@ -66,7 +66,7 @@ private class ScriptedTransport(
 
 private const val AVATAR = """{"definition":{"version":1,"id":"box","name":"Box","body":{"path":"M20 20H80V80H20Z"},"eyes":{"x":50,"y":46,"spacing":15,"scale":1}},"color":"#38bdf8","eyeColor":"#151515"}"""
 
-internal fun botRequestFixture(status: String = "pending") = """{"id":"r1","agentId":"a1","reason":"Needs a scout","status":"$status","createdAgentId":null,"requestedAt":"2026-11-05T10:00:00Z","decidedAt":null,"proposal":{"name":"Scout","avatar":$AVATAR,"description":"Finds things","instructions":"Look around","provider":"openai","model":"gpt","webSearchProvider":"exa","enabled":true,"tools":["memory","web","coding"],"skills":[{"name":"Map","instructions":"Draw"}],"sharedSkills":["s1"],"sharedMemory":true,"mcpServers":["m1"],"delegates":["a2"],"inference":{"thinkingLevel":"high","temperature":0.5},"review":{"enabled":true},"reviewModel":{"provider":"openai","model":"mini"},"desktopModel":{"provider":"openai","model":"desk"}}}"""
+internal fun botRequestFixture(status: String = "pending") = """{"id":"r1","agentId":"a1","reason":"Needs a scout","status":"$status","createdAgentId":null,"requestedAt":"2026-11-05T10:00:00Z","decidedAt":null,"proposal":{"name":"Scout","avatar":$AVATAR,"description":"Finds things","instructions":"Look around","provider":"openai","model":"gpt","memory":"Scout context","webSearchProvider":"exa","tools":["memory","web","coding"],"mcpServers":["m1"],"delegates":["a2"],"inference":{"thinkingLevel":"high","temperature":0.5},"desktopModel":{"provider":"openai","model":"desk"}}}"""
 
 private fun approvedFixture() = """{"request":${botRequestFixture("approved")},"agent":${agentFixture("a9", name = "Scout Prime")}}"""
 
@@ -132,11 +132,11 @@ class ChatParityTests {
             details = json("""{"actor":"review","target":"skill","targetId":"s1","action":"update","agentId":"a1","after":{"name":"Triage"},"before":null}"""),
         )
         assertEquals("Kev's review changed a skill · Triage", skill.headline().run { "$lead $verb $target" })
-        val memory = ActivityRecord(
+        val deleted = ActivityRecord(
             kind = "change",
-            details = json("""{"actor":"owner","target":"memory","targetId":"m1","action":"delete","before":{"content":"First\nSecond"}}"""),
+            details = json("""{"actor":"owner","target":"skill","targetId":"s1","action":"delete","agentId":"a1","before":{"name":"Triage"}}"""),
         )
-        assertEquals("You deleted a shared memory · First", memory.headline().run { "$lead $verb $target" })
+        assertEquals("You deleted a skill · Triage", deleted.headline().run { "$lead $verb $target" })
     }
 
     private fun modelWith(transport: ScriptedTransport, scope: TestScope, agents: List<Agent> = emptyList()): AppModel {
@@ -200,10 +200,12 @@ class ChatParityTests {
         assertEquals("", sent["description"]!!.jsonPrimitive.content)
         assertEquals("exa", sent["webSearchProvider"]!!.jsonPrimitive.content)
         assertEquals(json("""{"provider":"openai","model":"desk"}"""), sent["desktopModel"])
-        assertEquals(json("""{"provider":"openai","model":"mini"}"""), sent["reviewModel"])
-        assertEquals(json("""{"enabled":true}"""), sent["review"])
+        assertEquals("Scout context", sent["memory"]!!.jsonPrimitive.content)
+        assertEquals(json("""["a2"]"""), sent["delegates"])
+        assertFalse(sent.containsKey("enabled"))
+        assertFalse(sent.containsKey("skills"))
+        assertFalse(sent.containsKey("sharedSkills"))
         assertEquals(json("""["memory","web"]"""), sent["tools"])
-        assertEquals(json("""["s1"]"""), sent["sharedSkills"])
         assertEquals(json("""["m1"]"""), sent["mcpServers"])
         assertEquals(json("""{"thinkingLevel":"high","temperature":0.5}"""), sent["inference"])
         model.cancelStream()
@@ -417,29 +419,6 @@ class ChatParityTests {
         model.cancelStream()
     }
 
-    @Test
-    fun answeringFromThePanelRefreshesItsQuestion() = runTest {
-        val scope = TestScope(StandardTestDispatcher(testScheduler))
-        var waiting = true
-        val transport = ScriptedTransport { req ->
-            val question = if (waiting) ""","question":{"id":"q1","text":"Which?","askedAt":1}""" else ""
-            when (req.pathWithQuery) {
-                "/v1/agents/a1/coding-jobs" -> 200 to """{"jobs":[{"name":"fix","conversationId":"c","status":"idle"$question}]}"""
-                "/v1/agents/a1/desktop-jobs" -> 200 to """{"jobs":[]}"""
-                "/v1/agents/a1/coding-jobs/fix/answer" -> { waiting = false; 200 to """{"answered":true}""" }
-                else -> 200 to history(emptyList())
-            }
-        }
-        val model = modelWith(transport, scope)
-        model.selectAgent("a1")
-        model.openJob(JobRef(JobKind.coding, "fix"))
-        testScheduler.runCurrent()
-        assertEquals("q1", model.jobs.single().question?.id)
-        model.answerJobQuestion("fix", "q1", "That one")
-        testScheduler.runCurrent()
-        assertNull(model.jobs.single().question)
-        model.cancelStream()
-    }
 
     @Test
     fun jobListLoadsBothKindsAndRecoversFromFailure() = runTest {

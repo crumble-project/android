@@ -1,6 +1,5 @@
 package dev.crumble.android
 
-import dev.crumble.android.generated.GroupChat
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.ChatSnapshot
@@ -28,22 +27,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val SERVER = "https://crumble.example"
-private const val GROUP = "11111111-1111-4111-8111-111111111111"
-private const val GROUP_PATH = "/v1/group-chats/$GROUP"
 private const val SEND = "POST /v1/agents/a1/messages"
 private const val SAVE_DELAY = 1_000L
 
-private val GROUP_JSON = """{"id":"$GROUP","name":"Team","memberIds":["a1","a2"],"createdAt":"t","updatedAt":"t"}"""
-private val GROUP_SNAPSHOT = """{"messages":[],"hasMore":false,"oldestEntryId":null,"groupChat":$GROUP_JSON,"activity":{"paused":false,"botTurns":0,"members":[]},"updatedAt":1}"""
 
 private class DraftTransport : HttpTransport {
     val responses = mutableMapOf(
         "GET /v1/agents" to (200 to "[${agentFixture("a1", "Ada")},${agentFixture("a2", "Kev")}]"),
         "GET /v1/agents/a1/chat?limit=5" to (200 to snapshotFixture(ChatSnapshot(agentId = "a1", status = "idle"))),
         "GET /v1/agents/a2/chat?limit=5" to (200 to snapshotFixture(ChatSnapshot(agentId = "a2", status = "idle"))),
-        "GET $GROUP_PATH/chat" to (200 to GROUP_SNAPSHOT),
-        "POST $GROUP_PATH/messages" to (201 to """{"requestId":"r","entryId":"e"}"""),
-        "DELETE $GROUP_PATH" to (204 to ""),
         "POST /api/auth/sign-out" to (200 to "{}"),
         SEND to (202 to executionFixture),
     )
@@ -53,7 +45,6 @@ private class DraftTransport : HttpTransport {
         return HttpResponseData(status, body.toByteArray(StandardCharsets.UTF_8))
     }
 
-    // A 404 would read as the group having been deleted, which deletes its draft.
     override suspend fun openStream(request: HttpRequestData) =
         HttpStreamResponse(200, ByteArrayInputStream(ByteArray(0)))
 }
@@ -80,7 +71,6 @@ class ComposerDraftTests {
         transport = transport,
     ).also {
         it.agents = listOf(Agent(id = "a1", name = "Ada"), Agent(id = "a2", name = "Kev"))
-        it.groupChats = listOf(GroupChat(GROUP, "Team", listOf("a1", "a2"), "t", "t"))
     }
 
     private fun TestScope.settle() {
@@ -93,24 +83,13 @@ class ComposerDraftTests {
         runCurrent()
     }
 
-    private fun TestScope.openGroup(model: AppModel) {
-        model.openGroupChat(GROUP)
-        runCurrent()
-    }
-
     private fun TestScope.assertNoDrafts() {
         val app = launchApp()
         open(app)
         assertEquals("", app.draft)
         open(app, "a2")
         assertEquals("", app.draft)
-        openGroup(app)
-        assertEquals("", app.groupText())
     }
-
-    private fun AppModel.groupText() = groupComposer(GROUP).draft
-
-    private fun AppModel.typeInGroup(text: String) = updateGroupComposer(GROUP) { it.copy(draft = text) }
 
     @Test
     fun aBotDraftSurvivesARestart() = scenario {
@@ -226,55 +205,8 @@ class ComposerDraftTests {
     }
 
     @Test
-    fun aGroupDraftSurvivesARestart() = scenario {
-        val first = launchApp()
-        openGroup(first)
-        first.typeInGroup("to the team")
-        settle()
-
-        val second = launchApp()
-        openGroup(second)
-
-        assertEquals("to the team", second.groupText())
-    }
-
-    @Test
-    fun aSentGroupDraftDoesNotComeBack() = scenario {
-        val first = launchApp()
-        openGroup(first)
-        first.typeInGroup("to the team")
-        settle()
-        first.sendGroupMessage()
-        runCurrent()
-        settle()
-
-        val second = launchApp()
-        openGroup(second)
-
-        assertEquals("", second.groupText())
-    }
-
-    @Test
-    fun deletingAGroupDeletesItsDraft() = scenario {
-        val first = launchApp()
-        openGroup(first)
-        first.typeInGroup("to the team")
-        settle()
-        first.deleteGroup(GROUP)
-        runCurrent()
-        settle()
-
-        val second = launchApp()
-        openGroup(second)
-
-        assertEquals("", second.groupText())
-    }
-
-    @Test
     fun signingOutDeletesDraftsEvenOnesNotYetSaved() = scenario {
         val first = launchApp()
-        openGroup(first)
-        first.typeInGroup("to the team")
         open(first)
         first.draft = "saved"
         settle()
@@ -290,18 +222,15 @@ class ComposerDraftTests {
     @Test
     fun changingServerDeletesDrafts() = scenario {
         val first = launchApp()
-        openGroup(first)
-        first.typeInGroup("to the team")
         open(first, "a2")
         first.draft = "not yet stored"
         settle()
         open(first)
         first.draft = "for the old server"
         first.serverURL = "https://other.example"
-        first.password = "secret"
         first.email = "a@b.dev"
-        transport.responses["POST /api/auth/sign-in/email"] = 200 to """{"token":"new"}"""
-        first.saveSettings()
+        transport.responses["POST /api/auth/native/exchange"] = 200 to """{"token":"new"}"""
+        first.completeSignIn()
         runCurrent()
         settle()
         assertEquals("https://other.example", first.client?.baseURL)

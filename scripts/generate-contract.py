@@ -323,7 +323,7 @@ class Generator:
                 streaming = media == "text/event-stream"
                 if media == "application/json":
                     t = self.type(content[media]["schema"], pascal(op) + "Response")
-                elif media in ("image/*", "*/*", "application/octet-stream"):
+                elif media in ("image/*", "*/*", "application/octet-stream", "application/x-tar"):
                     t = "ByteArray"
                 elif media is None:
                     t = "Unit"
@@ -371,7 +371,7 @@ def main():
     parser.add_argument("--output", type=pathlib.Path, default=ROOT / "app/src/main/java/dev/crumble/android/generated")
     args = parser.parse_args()
     document = json.loads((args.assets / "openapi.json").read_text())
-    events = {name: json.loads((args.assets / filename).read_text()) for name, filename in [("SnapshotEventPayload", "chat-snapshot.schema.json"), ("GroupSnapshotEventPayload", "group-chat-snapshot.schema.json"), ("ActivityEventPayload", "activity-event.schema.json"), ("HeartbeatEventPayload", "heartbeat.schema.json")]}
+    events = {name: json.loads((args.assets / filename).read_text()) for name, filename in [("SnapshotEventPayload", "chat-snapshot.schema.json"), ("ActivityEventPayload", "activity-event.schema.json"), ("HeartbeatEventPayload", "heartbeat.schema.json"), ("PinsEventPayload", "pins-event.schema.json"), ("BotStatusEventPayload", "bot-status-event.schema.json"), ("DesktopControlEventPayload", "desktop-control.schema.json")]}
     canonical = document["components"]["schemas"]
     event_definitions = {key for event in events.values() for key in event.get("$defs", {})}
     shared = {key: canonical[key] for key in sorted(event_definitions) if key in canonical}

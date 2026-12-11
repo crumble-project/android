@@ -7,7 +7,6 @@ import dev.crumble.android.network.HttpResponseData
 import dev.crumble.android.network.HttpStreamResponse
 import dev.crumble.android.network.HttpTransport
 import dev.crumble.android.push.ChatAttention
-import dev.crumble.android.push.ChatAttentionChat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -25,8 +24,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatAttentionTests {
-    private val bot = ChatAttentionChat("bot", "a1")
-    private val group = ChatAttentionChat("group", "g1")
+    private val bot = "a1"
+    private val otherBot = "a2"
 
     private class Recording : HttpTransport {
         val requests = mutableListOf<HttpRequestData>()
@@ -52,7 +51,7 @@ class ChatAttentionTests {
         controller.update(api, true, bot)
         runCurrent()
         assertTrue(transport.requests.isEmpty())
-        controller.setDisplayedChat(group)
+        controller.setDisplayedChat(otherBot)
         runCurrent()
         assertTrue(transport.requests.isEmpty())
         controller.setDisplayedChat(bot)
@@ -61,10 +60,10 @@ class ChatAttentionTests {
         controller.update(api, false, bot)
         runCurrent()
         assertEquals("{\"chat\":null}", transport.presence.last().body!!.decodeToString())
-        controller.update(api, true, group)
-        controller.setDisplayedChat(group)
+        controller.update(api, true, otherBot)
+        controller.setDisplayedChat(otherBot)
         runCurrent()
-        assertEquals("group", (transport.presence.last().json().getValue("chat") as JsonObject).getValue("kind").jsonPrimitive.content)
+        assertEquals("bot", (transport.presence.last().json().getValue("chat") as JsonObject).getValue("kind").jsonPrimitive.content)
         assertTrue(transport.requests.all { it.pathWithQuery.startsWith("/v1/chat-attention/") })
         controller.update(transport.api(" "), true, bot)
         controller.setDisplayedChat(bot)
@@ -115,7 +114,7 @@ class ChatAttentionTests {
         controller.setDisplayedChat(bot)
         controller.displayed(api, old, bot, listOf("stale"))
         controller.displayed(transport.api(), controller.viewId, bot, listOf("other-api"))
-        controller.displayed(api, controller.viewId, group, listOf("other-chat"))
+        controller.displayed(api, controller.viewId, otherBot, listOf("other-chat"))
         advanceTimeBy(101)
         runCurrent()
         assertEquals(listOf("earned"), transport.seen.single().ids())
@@ -144,12 +143,12 @@ class ChatAttentionTests {
         advanceTimeBy(101)
         runCurrent()
         assertEquals(100, transport.seen.single().ids().size)
-        controller.update(api, false, group)
-        controller.setDisplayedChat(group)
+        controller.update(api, false, otherBot)
+        controller.setDisplayedChat(otherBot)
         advanceTimeBy(1_001)
         runCurrent()
         assertEquals(listOf(100, 100, 100, 5), transport.seen.map { it.ids().size })
-        assertTrue(transport.seen.all { (it.json().getValue("chat") as JsonObject).getValue("id").jsonPrimitive.content == bot.id })
+        assertTrue(transport.seen.all { (it.json().getValue("chat") as JsonObject).getValue("id").jsonPrimitive.content == bot })
         assertEquals(ids, transport.seen.drop(1).flatMap { it.ids() })
         controller.update(api, true, bot)
         controller.setDisplayedChat(bot)
@@ -190,12 +189,12 @@ class ChatAttentionTests {
         advanceTimeBy(101)
         runCurrent()
         controller.newView()
-        controller.update(api, false, group)
+        controller.update(api, false, otherBot)
         advanceTimeBy(1_001)
         runCurrent()
         assertEquals(listOf(listOf("earned"), listOf("earned")), transport.seen.map { it.ids() })
-        controller.update(transport.api(), true, group)
-        controller.setDisplayedChat(group)
+        controller.update(transport.api(), true, otherBot)
+        controller.setDisplayedChat(otherBot)
         advanceTimeBy(60_000)
         runCurrent()
         assertEquals(2, transport.seen.size)
@@ -301,13 +300,13 @@ class ChatAttentionTests {
         runCurrent()
         assertEquals(count, transport.requests.size)
         val replacement = transport.api()
-        controller.update(replacement, true, group)
-        controller.setDisplayedChat(group)
-        controller.displayed(replacement, controller.viewId, group, listOf("replacement"))
+        controller.update(replacement, true, otherBot)
+        controller.setDisplayedChat(otherBot)
+        controller.displayed(replacement, controller.viewId, otherBot, listOf("replacement"))
         advanceTimeBy(101)
         runCurrent()
         assertEquals(listOf("replacement"), transport.seen.single().ids())
-        assertEquals("group", (transport.presence.last().json().getValue("chat") as JsonObject).getValue("kind").jsonPrimitive.content)
+        assertEquals("bot", (transport.presence.last().json().getValue("chat") as JsonObject).getValue("kind").jsonPrimitive.content)
         clear.complete(Unit)
         runCurrent()
         assertTrue(closing.isCompleted)

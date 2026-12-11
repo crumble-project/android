@@ -2,7 +2,7 @@ package dev.crumble.android
 
 import dev.crumble.android.model.ActivityEvent
 import dev.crumble.android.network.APIClient
-import dev.crumble.android.push.ChatAttentionChat
+import dev.crumble.android.network.SSEClosedError
 import dev.crumble.android.push.PushRegistration
 import dev.crumble.android.push.parsePushReplyData
 import dev.crumble.android.push.parsePushReplyPayload
@@ -14,6 +14,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PushContractTests {
+    @Test
+    fun retiredGroupReplyPushesAreIgnored() {
+        assertNull(parsePushReplyData(mapOf(
+            "type" to "group-reply", "eventId" to "e1", "serverId" to "s1",
+            "agentId" to "a1", "groupId" to "g1",
+        )))
+        assertNull(parsePushReplyPayload(
+            """{"type":"group-reply","eventId":"e1","serverId":"s1","agentId":"a1","groupId":"g1"}""",
+        ))
+    }
+
     @Test
     fun parsesValidReplyAndNormalizesEmptyEntryId() {
         val event = parsePushReplyPayload(
@@ -36,7 +47,7 @@ class PushContractTests {
             when (request.method) {
                 "GET" -> 200 to """{"serverId":"s1","transports":{"apns":false,"fcm":true}}"""
                 "PUT" -> if (request.pathWithQuery.startsWith("/v1/chat-attention/")) 204 to "" else 200 to """{"serverId":"s1","remoteDelivery":true}"""
-                "DELETE" -> 204 to ""
+                "DELETE", "POST" -> 204 to ""
                 else -> 500 to ""
             }
         }
@@ -53,8 +64,28 @@ class PushContractTests {
         assertTrue(presenceBody.contains("\"chat\":null"))
         client.unregisterPushDevice("installation/id")
         assertEquals("DELETE", stub.requests[3].method)
-        client.putChatAttentionView("view", ChatAttentionChat("group", "g1"))
-        assertEquals("""{"chat":{"kind":"group","id":"g1"}}""", String(stub.requests[4].body!!, StandardCharsets.UTF_8))
+        client.putChatAttentionView("view", "a2")
+        assertEquals("""{"chat":{"kind":"bot","id":"a2"}}""", String(stub.requests[4].body!!, StandardCharsets.UTF_8))
+        client.postChatAttentionSeen("a2", listOf("reply-1"))
+        assertEquals("/v1/chat-attention/seen", stub.requests[5].pathWithQuery)
+        assertEquals("""{"chat":{"kind":"bot","id":"a2"},"eventIds":["reply-1"]}""", String(stub.requests[5].body!!, StandardCharsets.UTF_8))
+    }
+
+    @Test
+    fun pinsEventsDoNotInterruptDirectReplyDelivery() = runTest {
+        val pins = """{"pinnedConversations":["agent:a1","agent:a2"]}"""
+        val reply = """{"type":"reply","eventId":"e1","serverId":"s1","agentId":"a1","agentName":"Ada","entryId":"a1:1","origin":"user","preview":"hi","createdAt":"2026-11-25T00:00:00Z"}"""
+        // The server sends pins separately and wraps reply payloads in activity events.
+        val (client, stub) = StubTransport.client { 200 to "event: pins\ndata: $pins\n\nevent: activity\ndata: $reply\n\n" }
+        val received = mutableListOf<ActivityEvent>()
+        try {
+            client.activityEvents { received.add(it) }
+        } catch (_: SSEClosedError) {
+            // Only the finite fixture's expected EOF is accepted, not parsing or delivery errors.
+        }
+        assertEquals("/v1/events", stub.requests.single().pathWithQuery)
+        assertEquals(listOf("e1"), received.map { it.eventId })
+        assertEquals("hi", received.single().preview)
     }
 
     @Test(expected = IllegalArgumentException::class)

@@ -13,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,12 +23,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -60,8 +53,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -76,7 +67,6 @@ import dev.crumble.android.model.botProviderOptions
 import dev.crumble.android.model.desktopModelHint
 import dev.crumble.android.model.desktopProviderOptions
 import dev.crumble.android.model.nilIfEmpty
-import dev.crumble.android.model.shownCapabilities
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -220,17 +210,6 @@ fun AgentEditorDialog(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Enabled")
-                            Switch(
-                                checked = draft.enabled,
-                                onCheckedChange = { model.agentDraft = draft.copy(enabled = it) },
-                            )
-                        }
                     }
                 }
 
@@ -301,68 +280,27 @@ fun AgentEditorDialog(
                 }
 
                 item {
-                    RowsSection(
-                        title = "Capabilities",
-                        footer = "Memory lets the agent keep notes between chats, including notes every bot with memory sees. When Message other bots is enabled, it can ask any other bot and relay their answers.",
-                    ) {
-                        for (capability in shownCapabilities(model.capabilities, draft.initialTools)) {
-                            row { shape ->
-                                when (capability.tool) {
-                                    "memory" -> ToggleRow(
-                                        label = capability.label,
-                                        icon = capabilityIcon(capability.tool),
-                                        shape = shape,
-                                        subtitle = capability.help,
-                                        checked = draft.toolsMemory,
-                                        onCheckedChange = { model.agentDraft = draft.copy(toolsMemory = it) },
-                                    )
-                                    "delegate" -> ToggleRow(
-                                        label = capability.label,
-                                        icon = capabilityIcon(capability.tool),
-                                        shape = shape,
-                                        subtitle = capability.help,
-                                        checked = draft.toolsDelegate,
-                                        onCheckedChange = { model.agentDraft = draft.copy(toolsDelegate = it) },
-                                    )
-                                    else -> ToggleRow(
-                                        label = capability.label,
-                                        icon = capabilityIcon(capability.tool),
-                                        shape = shape,
-                                        subtitle = capability.help,
-                                        checked = capability.tool in draft.otherTools,
-                                        onCheckedChange = { on ->
-                                            val tool = capability.tool
-                                            model.agentDraft = draft.copy(otherTools = if (on) draft.otherTools + tool else draft.otherTools - tool)
-                                        },
-                                        below = if (capability.tool == "desktop" && capability.tool in draft.otherTools) {
-                                            { DesktopModelFields(model, draft) }
-                                        } else {
-                                            null
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        if ("web" in draft.otherTools) {
-                            row { shape ->
-                                GroupCard(shape) {
-                                    ChoiceField(
-                                        label = "Web search provider",
-                                        options = WEB_SEARCH_OPTIONS,
-                                        value = draft.webSearchProvider ?: WEB_SEARCH_ACCOUNT_DEFAULT,
-                                        onChoose = { choice ->
-                                            model.agentDraft = draft.copy(webSearchProvider = choice.takeIf { it != WEB_SEARCH_ACCOUNT_DEFAULT })
-                                        },
-                                    )
-                                    Text(
-                                        text = "Manage the default and Exa key in the web app's Web search settings.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable { openWebSettings(context, model, "web-search") },
-                                    )
-                                }
-                            }
-                        }
+                    SectionCard(title = "Web search") {
+                        ChoiceField(
+                            label = "Web search provider",
+                            options = WEB_SEARCH_OPTIONS,
+                            value = draft.webSearchProvider ?: WEB_SEARCH_ACCOUNT_DEFAULT,
+                            onChoose = { choice ->
+                                model.agentDraft = draft.copy(webSearchProvider = choice.takeIf { it != WEB_SEARCH_ACCOUNT_DEFAULT })
+                            },
+                        )
+                        Text(
+                            text = "Manage the default and Exa key in the web app's Web search settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { openWebSettings(context, model, "web-search") },
+                        )
+                    }
+                }
+
+                if (model.capabilities?.desktop == true || draft.desktopProvider.isNotEmpty()) item {
+                    SectionCard(title = "Bot desktop") {
+                        DesktopModelFields(model, draft)
                     }
                 }
 
@@ -402,19 +340,25 @@ fun AgentEditorDialog(
                     }
                 }
 
+                if (!draft.isNew) item {
+                    SectionCard(title = "Memory") {
+                        OutlinedTextField(
+                            value = draft.memory,
+                            onValueChange = { model.agentDraft = draft.copy(memory = it) },
+                            label = { Text("Memory note") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
                 item {
                     SectionCard(
                         title = "Skills",
-                        footer = "Every bot follows the shared defaults, along with its personal skills and the optional shared skills you turn on.",
+                        footer = "Every bot follows the default skills and its own skills.",
                     ) {
                         Text(
-                            text = "Manage skills in Workspace → Skills, where you can create, edit, delete, and assign them to bots.",
+                            text = "Inspect, pin, or delete skills in Settings → Skills. Ask your bot to add or change a skill.",
                             style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "${draft.skills.size} personal · ${draft.sharedSkills.size} shared assigned",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -513,35 +457,5 @@ private fun DesktopModelFields(model: AppModel, draft: AgentDraft) {
                 }
             }
         }
-    }
-}
-
-private fun capabilityIcon(tool: String): ImageVector = when (tool) {
-    "memory" -> Icons.Default.Psychology
-    "web" -> Icons.Default.Language
-    "delegate" -> Icons.Default.Forum
-    "coding" -> Icons.Default.Code
-    "desktop" -> Icons.Default.DesktopWindows
-    else -> Icons.Default.SmartToy
-}
-
-@Composable
-private fun ToggleRow(
-    label: String,
-    icon: ImageVector,
-    shape: Shape,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    subtitle: String? = null,
-    below: (@Composable ColumnScope.() -> Unit)? = null,
-) {
-    GroupedItem(
-        shape = shape,
-        leading = { IconTile(icon, Tone.Lavender) },
-        trailing = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
-        below = below,
-    ) {
-        RowTitle(label)
-        if (subtitle != null) RowSubtitle(subtitle)
     }
 }

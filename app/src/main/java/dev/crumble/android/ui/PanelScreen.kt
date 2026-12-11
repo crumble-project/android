@@ -87,8 +87,7 @@ fun PanelView(
             Route.General -> GeneralPanel(model)
             Route.Account -> AccountPanel(model)
             Route.NewChat -> NewChatPanel(model)
-            Route.NewGroup -> NewGroupPanel(model)
-            is Route.AgentChat, is Route.GroupChat -> Unit
+            is Route.AgentChat -> Unit
         }
     }
 }
@@ -108,138 +107,21 @@ internal fun highlighted(text: String, needle: String, mark: Color): AnnotatedSt
 
 @Composable
 private fun MemoryPanel(model: AppModel) {
-    var query by remember { mutableStateOf("") }
-    val scope = model.memoryScope
-    val normalizedQuery = query.trim().lowercase()
-    val matches: (Memory) -> Boolean = { memory -> normalizedQuery.isEmpty() || memory.content.lowercase().contains(normalizedQuery) }
-    val shared = model.sharedMemories.filter(matches)
-    val scopedAgents = model.agents
-        .filter { scope == null || scope == it.id }
-        .filter { agent ->
-            scope != null || agent.id in model.memoryErrors || model.agentMemories[agent.id].orEmpty().any(matches)
-        }
-    val sharedEnabledBots = model.agents.filter { it.sharedMemory == true }.map { it.name }
-    val sharedFooter = if (sharedEnabledBots.isEmpty()) {
-        "No bots use shared memory. Turn it on in a bot's profile."
-    } else {
-        "Used by: ${sharedEnabledBots.joinToString(", ")}"
-    }
-    val total = model.sharedMemories.size + model.agents.sumOf { model.agentMemories[it.id].orEmpty().size }
-    val now = Instant.now()
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                label = { Text("Search memories") },
-                shape = CircleShape,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .horizontalScroll(rememberScrollState()),
-            ) {
-                FilterChip(selected = scope == null, onClick = { model.memoryScope = null }, label = { Text("All · $total") })
-                FilterChip(selected = scope == SKILLS_SHARED, onClick = { model.memoryScope = SKILLS_SHARED }, label = { Text("Shared · ${model.sharedMemories.size}") })
-                for (agent in model.agents) {
-                    FilterChip(
-                        selected = scope == agent.id,
-                        onClick = { model.memoryScope = agent.id },
-                        label = { Text("${agent.name} · ${model.agentMemories[agent.id].orEmpty().size}") },
-                        leadingIcon = { BotAvatarView(agent = agent, size = 18.dp) },
-                    )
+        items(model.agents, key = { it.id }) { bot ->
+            RowsSection(title = bot.name) {
+                model.memoryErrors[bot.id]?.let { note(it, isError = true) }
+                row { shape ->
+                    GroupedItem(shape = shape, onClick = { model.openMemoryForm(bot.id, bot.id) }) {
+                        Text(bot.memory.ifEmpty { "No memory yet. Tap to edit." })
+                    }
                 }
             }
         }
-        item {
-            if (scope != null && scope != SKILLS_SHARED) return@item
-            RowsSection(
-                title = "Shared · ${model.sharedMemories.size}",
-                footer = sharedFooter,
-                expandable = true,
-            ) {
-                model.memoryErrors[SKILLS_SHARED]?.let { note(it, isError = true) }
-                if (shared.isEmpty() && SKILLS_SHARED !in model.memoryErrors) {
-                    note(if (normalizedQuery.isEmpty()) "No shared memories yet." else "No matching shared memories.")
-                }
-                for (memory in shared) {
-                    row { shape -> MemoryRow(model = model, memory = memory, agentID = null, needle = normalizedQuery, now = now, shape = shape) }
-                }
-            }
-        }
-
-        items(scopedAgents.filter { scope != SKILLS_SHARED }, key = { it.id }) { agent ->
-            val memories = model.agentMemories[agent.id].orEmpty().filter(matches)
-            val totalMemories = model.agentMemories[agent.id].orEmpty().size
-            RowsSection(
-                title = "${agent.name} · $totalMemories",
-                expandable = true,
-            ) {
-                model.memoryErrors[agent.id]?.let { note(it, isError = true) }
-                if (memories.isEmpty() && agent.id !in model.memoryErrors) {
-                    note(if (normalizedQuery.isEmpty()) "No memories yet." else "No matching memories.")
-                }
-                for (memory in memories) {
-                    row { shape -> MemoryRow(model = model, memory = memory, agentID = agent.id, needle = normalizedQuery, now = now, shape = shape) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MemoryRow(
-    model: AppModel,
-    memory: Memory,
-    agentID: String?,
-    needle: String,
-    now: Instant,
-    shape: Shape,
-) {
-    val isPending = memory.id.startsWith("pending-")
-    var confirmingDelete by remember(memory.id) { mutableStateOf(false) }
-    val mark = MaterialTheme.colorScheme.tertiaryContainer
-    val line = memoryLine(memory, now)
-    GroupedItem(
-        shape = shape,
-        leading = { IconTile(routeIcon(Route.Memory), Tone.Lavender) },
-        below = {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { model.openMemoryForm(memory.id, agentID = agentID) }, enabled = !isPending) { Text("Edit") }
-                TextButton(
-                    onClick = { confirmingDelete = true },
-                    enabled = !isPending,
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
-            }
-        },
-    ) {
-        Text(text = highlighted(memory.content, needle, mark), style = MaterialTheme.typography.titleMedium)
-        if (line.isNotEmpty()) RowSubtitle(line)
-    }
-    if (confirmingDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmingDelete = false },
-            title = { Text("Delete memory?") },
-            text = { Text("This memory will be removed from future chats.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmingDelete = false
-                    model.deleteMemory(memory.id, agentID = agentID)
-                },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -366,64 +248,19 @@ fun MemoryFormDialog(
     model: AppModel,
     draft: MemoryDraft,
 ) {
-    var ownerMenuExpanded by remember { mutableStateOf(false) }
-    val selectedOwnerName = if (draft.agentID == null) {
-        "Shared"
-    } else {
-        model.agents.firstOrNull { it.id == draft.agentID }?.name ?: "Shared"
-    }
-
     AlertDialog(
         onDismissRequest = {
             model.errorText = ""
             model.memoryDraft = null
         },
-        title = { Text(if (draft.memoryID.isEmpty()) "New Memory" else "Edit Memory") },
+        title = { Text("Edit memory") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SheetErrorBanner(model.errorText)
-                if (draft.memoryID.isEmpty()) {
-                    ExposedDropdownMenuBox(
-                        expanded = ownerMenuExpanded,
-                        onExpandedChange = { ownerMenuExpanded = it },
-                    ) {
-                        OutlinedTextField(
-                            value = selectedOwnerName,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Remembered by") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ownerMenuExpanded) },
-                            modifier = Modifier
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                .fillMaxWidth(),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = ownerMenuExpanded,
-                            onDismissRequest = { ownerMenuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Shared") },
-                                onClick = {
-                                    model.memoryDraft = draft.copy(agentID = null)
-                                    ownerMenuExpanded = false
-                                },
-                            )
-                            for (agent in model.agents) {
-                                DropdownMenuItem(
-                                    text = { Text(agent.name) },
-                                    onClick = {
-                                        model.memoryDraft = draft.copy(agentID = agent.id)
-                                        ownerMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
                 OutlinedTextField(
                     value = draft.content,
                     onValueChange = { model.memoryDraft = draft.copy(content = it.take(32_000)) },
-                    label = { Text("Memory Entry") },
+                    label = { Text("Memory note") },
                     minLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -442,107 +279,6 @@ fun MemoryFormDialog(
                 onClick = {
                     model.errorText = ""
                     model.memoryDraft = null
-                },
-            ) {
-                Text("Cancel")
-            }
-        },
-    )
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-fun SkillFormDialog(
-    model: AppModel,
-    draft: SkillDraft,
-) {
-    AlertDialog(
-        onDismissRequest = {
-            model.errorText = ""
-            model.skillDraft = null
-        },
-        title = { Text(if (draft.skillID.isEmpty()) if (draft.agentID == null) "New Shared Skill" else "New Personal Skill" else if (draft.agentID == null) "Edit Shared Skill" else "Edit Personal Skill") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetErrorBanner(model.errorText)
-                if (draft.skillID.isEmpty()) {
-                    var ownerExpanded by remember(draft.id) { mutableStateOf(false) }
-                    val ownerLabel = draft.agentID?.let { id -> model.agents.firstOrNull { it.id == id }?.name ?: "Bot" } ?: "Shared library"
-                    ExposedDropdownMenuBox(
-                        expanded = ownerExpanded,
-                        onExpandedChange = { ownerExpanded = !ownerExpanded },
-                    ) {
-                        OutlinedTextField(
-                            value = ownerLabel,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Owner") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(ownerExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = ownerExpanded,
-                            onDismissRequest = { ownerExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Shared library") },
-                                onClick = {
-                                    model.skillDraft = draft.copy(agentID = null)
-                                    ownerExpanded = false
-                                },
-                            )
-                            for (agent in model.agents) {
-                                DropdownMenuItem(
-                                    text = { Text(agent.name) },
-                                    onClick = {
-                                        model.skillDraft = draft.copy(agentID = agent.id)
-                                        ownerExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = draft.name,
-                    onValueChange = { model.skillDraft = draft.copy(name = it.take(100)) },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = draft.instructions,
-                    onValueChange = { model.skillDraft = draft.copy(instructions = it.take(32_000)) },
-                    label = { Text("Instructions") },
-                    minLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (draft.agentID == null) {
-                    SkillUsedByField(model.agents, draft.usedBy) { model.skillDraft = draft.copy(usedBy = it) }
-                } else {
-                    Text(
-                        text = "Only this bot follows this personal skill.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { model.saveSkill() },
-                enabled = !model.loading,
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    model.errorText = ""
-                    model.skillDraft = null
                 },
             ) {
                 Text("Cancel")

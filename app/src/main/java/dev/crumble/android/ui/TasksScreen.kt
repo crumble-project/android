@@ -17,10 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -28,12 +26,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,17 +34,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import kotlinx.coroutines.ensureActive
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,25 +47,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.crumble.android.generated.ScriptRun
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.EventSource
 import dev.crumble.android.model.EventSourceDraft
-import dev.crumble.android.model.MAX_COMMAND_CHARS
 import dev.crumble.android.model.MAX_EVENT_SOURCE_NAME_CHARS
 import dev.crumble.android.model.Route
 import dev.crumble.android.model.Schedule
 import dev.crumble.android.model.ScheduleStatus
-import dev.crumble.android.model.TaskDraft
 import dev.crumble.android.model.TaskRun
 import dev.crumble.android.model.TaskTab
 import dev.crumble.android.model.activityTime
-import dev.crumble.android.model.canRunScripts
 import dev.crumble.android.model.finished
 import dev.crumble.android.model.listedSchedules
 import dev.crumble.android.model.scriptRunDuration
@@ -136,7 +118,6 @@ private fun TaskList(model: AppModel) {
                 for (schedule in tasks) {
                     row { shape -> TaskRow(model, schedule, agent, shape) }
                 }
-                add("New Task") { model.openTaskForm("", agentID = agent.id) }
             }
         }
     }
@@ -172,9 +153,6 @@ private fun TaskRow(model: AppModel, schedule: Schedule, agent: Agent, shape: Sh
                         Text(if (schedule.enabled) "Pause" else "Resume")
                     }
                 }
-                TextButton(onClick = { model.openTaskForm(schedule.id) }, enabled = !isPending) {
-                    Text("Edit")
-                }
                 TextButton(onClick = { confirmingDelete = true }, enabled = !isPending) {
                     Text("Delete", color = MaterialTheme.colorScheme.error)
                 }
@@ -183,7 +161,7 @@ private fun TaskRow(model: AppModel, schedule: Schedule, agent: Agent, shape: Sh
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             RowTitle(schedule.name, modifier = Modifier.weight(1f, fill = false))
-            if (schedule.kind == "script") Pill("Script")
+            if (schedule.kind == "script") Text("Script", style = MaterialTheme.typography.labelSmall)
         }
         RowSubtitle(
             text = if (schedule.kind == "script") schedule.command.orEmpty() else schedule.prompt,
@@ -440,245 +418,4 @@ fun EventSourceDialog(model: AppModel, draft: EventSourceDraft) {
             TextButton(onClick = { model.closeEventSourceForm() }, enabled = !draft.saving) { Text("Cancel") }
         },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TaskFormDialog(
-    model: AppModel,
-    draft: TaskDraft,
-) {
-    var botMenuExpanded by remember { mutableStateOf(false) }
-    val selectedBotName = model.agents.firstOrNull { it.id == draft.agentID }?.name ?: ""
-    val canScript = canRunScripts(model.capabilities, model.agents.firstOrNull { it.id == draft.agentID })
-    val editingScript = model.schedules.firstOrNull { it.id == draft.scheduleID }?.kind == "script"
-
-    val client = model.client
-    var previewRetry by remember(draft.id) { mutableIntStateOf(0) }
-    val previewKey = listOf(client, draft.id, previewRetry, draft.agentID, draft.onEvent, draft.eventSourceID,
-        draft.repeats, draft.cron, draft.runDate, draft.timezone)
-    var previewFailed by remember(previewKey) { mutableStateOf(false) }
-    LaunchedEffect(previewKey) {
-        if (client != null) {
-            delay(250)
-            try {
-                model.refreshTaskPreview(client, draft)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                currentCoroutineContext().ensureActive()
-                previewFailed = true
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = {
-            model.errorText = ""
-            model.taskDraft = null
-        },
-        title = { Text(if (draft.scheduleID.isEmpty()) "New Task" else "Edit Task") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SheetErrorBanner(model.errorText)
-                ExposedDropdownMenuBox(
-                    expanded = botMenuExpanded,
-                    onExpandedChange = { botMenuExpanded = it },
-                ) {
-                    OutlinedTextField(
-                        value = selectedBotName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Runs on") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = botMenuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth(),
-                    )
-                    ExposedDropdownMenu(
-                        expanded = botMenuExpanded,
-                        onDismissRequest = { botMenuExpanded = false },
-                    ) {
-                        for (agent in model.agents) {
-                            DropdownMenuItem(
-                                text = { Text(agent.name) },
-                                onClick = {
-                                    model.pickTaskBot(agent.id)
-                                    botMenuExpanded = false
-                                },
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = draft.name,
-                    onValueChange = { model.taskDraft = draft.copy(name = it) },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Enabled")
-                    Switch(
-                        checked = draft.enabled,
-                        onCheckedChange = { model.taskDraft = draft.copy(enabled = it) },
-                    )
-                }
-                if (canScript || editingScript) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = draft.kind == "prompt",
-                            onClick = { model.taskDraft = draft.copy(kind = "prompt") },
-                            label = { Text("Prompt") },
-                        )
-                        FilterChip(
-                            selected = draft.kind == "script",
-                            onClick = { model.taskDraft = draft.copy(kind = "script") },
-                            enabled = canScript,
-                            label = { Text("Script") },
-                        )
-                    }
-                }
-                if (draft.kind == "script") {
-                    ScriptFields(model, draft)
-                } else {
-                    OutlinedTextField(
-                        value = draft.prompt,
-                        onValueChange = { model.taskDraft = draft.copy(prompt = it) },
-                        label = { Text("Prompt") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !draft.onEvent,
-                        onClick = { model.taskDraft = draft.copy(onEvent = false) },
-                        label = { Text("Time") },
-                    )
-                    FilterChip(
-                        selected = draft.onEvent,
-                        onClick = { model.taskDraft = draft.copy(onEvent = true) },
-                        label = { Text("Event") },
-                    )
-                }
-                if (draft.onEvent) {
-                    EventSourcePicker(model, draft)
-                } else {
-                    TaskTimeFields(draft) { model.taskDraft = it }
-                }
-                val preview = model.taskPreview
-                when {
-                    preview != null -> Text(preview.text, style = MaterialTheme.typography.bodySmall, color = if (preview.isProblem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-                    previewFailed -> TextButton(onClick = { previewRetry++ }) { Text("Couldn't load schedule preview. Retry") }
-                    else -> Text("Checking schedule…", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { model.saveTask() },
-                enabled = !model.loading && model.taskPreview?.isProblem == false,
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    model.errorText = ""
-                    model.taskDraft = null
-                },
-            ) {
-                Text("Cancel")
-            }
-        },
-    )
-}
-
-@Composable
-private fun ScriptFields(model: AppModel, draft: TaskDraft) {
-    OutlinedTextField(
-        value = draft.command,
-        onValueChange = { model.taskDraft = draft.copy(command = it.take(MAX_COMMAND_CHARS)) },
-        label = { Text("Command") },
-        placeholder = { Text("./scripts/backup.sh") },
-        textStyle = TextStyle(fontFamily = FontFamily.Monospace),
-        minLines = 3,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    OutlinedTextField(
-        value = draft.timeoutSeconds,
-        onValueChange = { model.taskDraft = draft.copy(timeoutSeconds = it) },
-        label = { Text("Timeout (seconds)") },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("Send results to the chat")
-            Text(
-                text = "Each finished run posts its output to the bot's chat.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = draft.notify,
-            onCheckedChange = { model.taskDraft = draft.copy(notify = it) },
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EventSourcePicker(model: AppModel, draft: TaskDraft) {
-    if (model.eventSources.isEmpty() && model.eventSourcesError.isNotEmpty()) {
-        SheetErrorBanner(model.eventSourcesError)
-        return
-    }
-    if (model.eventSourcesLoaded && model.eventSources.isEmpty()) {
-        Text(
-            text = "Add a source in Event sources first.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        return
-    }
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = model.eventSources.firstOrNull { it.id == draft.eventSourceID }?.name ?: "Choose a source",
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Event source") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (source in model.eventSources) {
-                DropdownMenuItem(
-                    text = { Text(source.name) },
-                    onClick = {
-                        model.taskDraft = draft.copy(eventSourceID = source.id)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
 }

@@ -40,7 +40,6 @@ import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.CrumbleJson
 import dev.crumble.android.model.DiffLine
 import dev.crumble.android.model.SKILLS_ALL
-import dev.crumble.android.model.SKILLS_SHARED
 import dev.crumble.android.model.changeLabel
 import dev.crumble.android.model.diff
 import dev.crumble.android.model.revertPrompt
@@ -88,6 +87,7 @@ fun ChangeDiff(change: LearnedChange) {
 /** Reverts a change after confirming; the server records the revert as a change of its own. */
 @Composable
 fun RevertChangeButton(model: AppModel, change: LearnedChange) {
+    if (change.target != "skill" || change.agentId == null) return
     var confirming by remember(change.id) { mutableStateOf(false) }
     Box(contentAlignment = Alignment.CenterStart) {
         TextButton(enabled = "change:${change.id}" !in model.pendingMutations, onClick = { confirming = true }) { Text("Revert") }
@@ -126,12 +126,12 @@ private fun ChangeRow(model: AppModel, change: LearnedChange, shape: Shape) {
     }
 }
 
-/** Skill and memory changes, newest first. */
+/** Bot skill changes, newest first. */
 @Composable
 fun ChangeHistoryDialog(model: AppModel) {
     var scope by remember { mutableStateOf(SKILLS_ALL) }
     val shown = model.changes.filter { change ->
-        scope == SKILLS_ALL || scope == (change.agentId ?: SKILLS_SHARED)
+        scope == SKILLS_ALL || scope == change.agentId
     }
     JobDialog(onClose = { model.closeChanges() }, title = { Text("Changes") }) { padding ->
         LazyColumn(
@@ -144,7 +144,6 @@ fun ChangeHistoryDialog(model: AppModel) {
                     SheetErrorBanner(model.errorText)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         FilterChip(scope == SKILLS_ALL, { scope = SKILLS_ALL }, { Text("All") })
-                        FilterChip(scope == SKILLS_SHARED, { scope = SKILLS_SHARED }, { Text("Shared") })
                         for (bot in model.agents) {
                             FilterChip(scope == bot.id, { scope = bot.id }, { Text(bot.name) })
                         }
@@ -155,7 +154,7 @@ fun ChangeHistoryDialog(model: AppModel) {
                 item { Text(model.changesError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
             if (!model.changesLoading && model.changesError.isEmpty() && shown.isEmpty()) {
-                item { Text("Skill and memory changes will appear here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { Text("Bot skill changes will appear here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             itemsIndexed(shown, key = { _, change -> change.id }) { index, change ->
                 ChangeRow(model, change, groupedShape(index, shown.size))

@@ -49,25 +49,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.crumble.android.generated.BotRequest
-import dev.crumble.android.generated.CallRequest
 import dev.crumble.android.generated.CodingJobQuestion
 import dev.crumble.android.generated.CredentialRequest
-import dev.crumble.android.generated.HeldAction
 import dev.crumble.android.generated.LoginRequest
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.BotRequestRef
-import dev.crumble.android.model.CallRequestRef
-import dev.crumble.android.model.HeldActionRef
 import dev.crumble.android.model.JobQuestionRef
 import dev.crumble.android.model.SecretRequestRef
 import dev.crumble.android.model.SecretRequestState
-import dev.crumble.android.model.callStateLabel
 import dev.crumble.android.model.credentialReadKey
 import dev.crumble.android.model.loginReadKey
 import dev.crumble.android.model.secretKey
 import dev.crumble.android.model.secretRequestState
 
-private val HELD_OUTCOMES = mapOf("approved" to "Approved", "declined" to "Declined", "expired" to "Expired")
 
 @Composable
 private fun DecisionSurface(content: @Composable () -> Unit) {
@@ -125,131 +119,6 @@ private fun DecisionPending(model: AppModel, id: String) {
 }
 
 private fun AppModel.unresolvedOutcome() = if (decisionsLoaded || decisionsFailed) "Unavailable" else "Loading…"
-
-@Composable
-fun HeldActionCard(model: AppModel, held: HeldActionRef, title: String) {
-    val action = model.heldActions.firstOrNull { it.id == held.id }
-    when {
-        action == null -> SettledCard(Icons.Default.PanTool, title, model.unresolvedOutcome())
-        action.status != "pending" -> SettledCard(Icons.Default.PanTool, title, HELD_OUTCOMES[action.status] ?: action.status)
-        else -> HeldActionPending(model, action)
-    }
-}
-
-@Composable
-private fun HeldActionPending(model: AppModel, action: HeldAction) {
-    var declining by remember(action.id) { mutableStateOf(false) }
-    var reason by remember(action.id) { mutableStateOf("") }
-    var checked by remember(action.id) { mutableStateOf(false) }
-    val busy = action.id in model.decidingIDs
-    DecisionSurface {
-        DecisionHeader(Icons.Default.PanTool, "${action.job} is waiting for your approval", action.action, action.page)
-        Text(action.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(
-            text = if (checked) "Hide your messages" else "Checked against your messages",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.clickable { checked = !checked },
-        )
-        if (checked) {
-            if (action.ownerMessages.isEmpty()) {
-                Text("None: the job had no message from you.", style = MaterialTheme.typography.bodySmall)
-            }
-            for (message in action.ownerMessages) {
-                Text(
-                    text = (if (message.from == "automation") "Automation: " else "") + message.text,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-        DecisionError(model, action.id)
-        if (declining) {
-            OutlinedTextField(
-                value = reason,
-                onValueChange = { reason = it },
-                label = { Text("Reason (optional)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        ) {
-            DecisionPending(model, action.id)
-            TextButton(
-                enabled = !busy,
-                onClick = { if (declining) model.decideHeldAction(action.id, approve = false, reason = reason) else declining = true },
-            ) { Text("Decline") }
-            if (!declining) {
-                Button(enabled = !busy, onClick = { model.decideHeldAction(action.id, approve = true) }) { Text("Approve") }
-            }
-        }
-    }
-}
-
-@Composable
-fun JobQuestionCard(model: AppModel, ref: JobQuestionRef, title: String) {
-    val waiting = model.codingJobs.firstOrNull { it.question?.id == ref.id }?.question
-    if (waiting != null) {
-        JobQuestionAnswer(model, ref.job, waiting)
-    } else {
-        val outcome = if (model.decisionsFailed) "Unavailable" else if (model.decisionsLoaded) "Answered" else "Loading…"
-        SettledCard(Icons.Default.QuestionAnswer, title, outcome)
-    }
-}
-
-@Composable
-fun JobQuestionAnswer(model: AppModel, job: String, question: CodingJobQuestion) {
-    var text by remember(question.id) { mutableStateOf("") }
-    var picked by remember(question.id) { mutableStateOf<Set<String>>(emptySet()) }
-    val multiple = question.multiple == true
-    val options = question.options.orEmpty()
-    val busy = question.id in model.decidingIDs
-    // A multiple-choice answer lists the picked options, then anything written.
-    val reply = listOf(options.filter { it in picked }.joinToString(", "), text.trim()).filter { it.isNotEmpty() }.joinToString("\n")
-    DecisionSurface {
-        DecisionHeader(Icons.Default.QuestionAnswer, "$job asks" + if (multiple) " · pick any" else "", question.text)
-        for (option in options) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !busy) {
-                        when {
-                            !multiple -> model.answerJobQuestion(job, question.id, option)
-                            option in picked -> picked = picked - option
-                            else -> picked = picked + option
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (multiple) {
-                    Checkbox(checked = option in picked, onCheckedChange = null, modifier = Modifier.padding(10.dp))
-                } else {
-                    RadioButton(selected = false, onClick = null, modifier = Modifier.padding(10.dp))
-                }
-                Text(option, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                enabled = !busy,
-                label = { Text(if (options.isEmpty()) "Your answer…" else "Something else…") },
-                modifier = Modifier.weight(1f),
-            )
-            if (busy) {
-                DecisionPending(model, question.id)
-            } else {
-                IconButton(enabled = reply.isNotEmpty(), onClick = { model.answerJobQuestion(job, question.id, reply) }) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Answer")
-                }
-            }
-        }
-        DecisionError(model, question.id)
-    }
-}
 
 @Composable
 fun BotRequestCard(model: AppModel, ref: BotRequestRef) {
@@ -433,79 +302,6 @@ private fun SecretRequestPending(
             if (busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             TextButton(enabled = !busy, onClick = onDecline) { Text("Decline") }
             Button(enabled = !busy, onClick = onAdd) { Text(addLabel) }
-        }
-    }
-}
-
-@Composable
-fun CallRequestCard(model: AppModel, ref: CallRequestRef) {
-    val request = model.callRequests.firstOrNull { it.id == ref.id }
-    when {
-        request == null -> SettledCard(Icons.Default.Phone, ref.callee, model.unresolvedOutcome())
-        request.status == "pending" -> CallRequestPending(model, request)
-        request.status == "declined" -> SettledCard(Icons.Default.Phone, request.callee, "Declined")
-        else -> PlacedCallCard(model, request)
-    }
-}
-
-@Composable
-private fun CallRequestPending(model: AppModel, request: CallRequest) {
-    val busy = request.id in model.decidingIDs
-    DecisionSurface {
-        DecisionHeader(Icons.Default.Phone, "Wants to call for you", request.callee)
-        Text(
-            request.number,
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(request.goal, style = MaterialTheme.typography.bodySmall)
-        Text(
-            "Check that the opening says it's an AI assistant, whom it calls for, that the call is transcribed, and why it calls.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(modifier = Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-            Text(request.opening, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        DecisionError(model, request.id)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        ) {
-            DecisionPending(model, request.id)
-            TextButton(enabled = !busy, onClick = { model.decideCallRequest(request.id, approve = false) }) { Text("Decline") }
-            Button(enabled = !busy, onClick = { model.decideCallRequest(request.id, approve = true) }) { Text("Approve") }
-        }
-    }
-}
-
-/** A call the bot placed, as a row that opens the call; `detail` is a notice's text after the callee's name. */
-@Composable
-fun PlacedCallCard(model: AppModel, request: CallRequest, detail: String? = null) {
-    val second = detail?.replaceFirstChar { it.uppercase() }
-        ?: request.error.takeIf { request.outcome == "failed" && !it.isNullOrEmpty() }
-    Surface(
-        onClick = { model.openCallTranscript(request.id) },
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (request.status == "calling") {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(request.callee, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(callStateLabel(request), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (!second.isNullOrEmpty()) {
-                Text(second, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 28.dp))
-            }
         }
     }
 }

@@ -84,7 +84,7 @@ fun AccountPanel(model: AppModel) {
                 AccountCircle(model, 56.dp)
                 Column {
                     Text(
-                        text = model.email.ifEmpty { "Not signed in" },
+                        text = model.email.ifEmpty { if (model.token.isNotEmpty()) "Signed in" else "Not signed in" },
                         style = MaterialTheme.typography.titleMedium,
                     )
                     ConnectionStatus(model)

@@ -1,7 +1,6 @@
 package dev.crumble.android
 
 import dev.crumble.android.generated.BotRequest
-import dev.crumble.android.generated.Capabilities
 import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AgentDraft
 import dev.crumble.android.model.AppModel
@@ -28,12 +27,10 @@ import dev.crumble.android.model.desktopModelHint
 import dev.crumble.android.model.desktopProviderOptions
 import dev.crumble.android.model.displayOf
 import dev.crumble.android.model.fitColumns
-import dev.crumble.android.model.groupReactions
 import dev.crumble.android.model.isDesktopScreenshot
 import dev.crumble.android.model.loadAttachment
 import dev.crumble.android.model.nearestChartPoint
 import dev.crumble.android.model.numericColumns
-import dev.crumble.android.model.shownCapabilities
 import dev.crumble.android.network.APIClient
 import dev.crumble.android.network.HttpRequestData
 import dev.crumble.android.network.HttpResponseData
@@ -131,21 +128,6 @@ class BotParityTests {
     )
 
     @Test
-    fun codingAndDesktopShowOnlyWhenTheServerOffersThemOrTheBotHasThem() {
-        fun tools(server: Capabilities?, initial: Set<String> = emptySet()) =
-            shownCapabilities(server, initial).map { it.tool }
-
-        val always = listOf("memory", "web", "delegate", "create_bots")
-        assertEquals(always, tools(null))
-        assertEquals(always, tools(Capabilities(coding = false, desktop = false, jobKinds = emptyList())))
-        assertEquals(
-            listOf("memory", "web", "delegate", "coding", "desktop", "create_bots"),
-            tools(Capabilities(coding = true, desktop = true, jobKinds = emptyList())),
-        )
-        assertEquals(listOf("memory", "web", "delegate", "desktop", "create_bots"), tools(null, setOf("desktop")))
-    }
-
-    @Test
     fun theDesktopProviderListKeepsAChoiceThatLostItsKey() {
         val providers = listOf(ProviderStatus("openai", "OpenAI", true), ProviderStatus("melious", "Melious", false))
 
@@ -162,7 +144,7 @@ class BotParityTests {
 
     @Test
     fun webSearchChoicesMatchTheWebsite() {
-        assertEquals(listOf("Account default", "Mixed", "Exa"), WEB_SEARCH_OPTIONS.map { it.label })
+        assertEquals(listOf("Account default", "Exa"), WEB_SEARCH_OPTIONS.map { it.label })
     }
 
     @Test
@@ -176,12 +158,15 @@ class BotParityTests {
     }
 
     @Test
-    fun savingSendsTheWebSearchProviderAndDesktopModel() = runTest {
+    fun savingSettingsDoesNotRequireLegacyTools() = runTest {
         val transport = Replies { 200 to agentFixture("a1") }
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
-        model.agents = listOf(bot)
+        model.agents = listOf(bot.copy(tools = emptyList()))
         model.openEditor("a1")
         val draft = model.agentDraft!!
+        assertTrue(draft.otherTools.isEmpty())
+        assertFalse(draft.toolsMemory)
+        assertFalse(draft.toolsDelegate)
         assertEquals("exa", draft.webSearchProvider)
         assertEquals("openai", draft.desktopProvider)
         assertEquals("gpt", draft.desktopModel)
@@ -284,7 +269,7 @@ class BotParityTests {
     fun aLateModelListDoesNotReplaceTheNewerProviders() = runTest {
         val transport = Replies { request ->
             200 to if ("/models?provider=google" in request.pathWithQuery) {
-                """[{"provider":"google","id":"g1","name":"G","contextWindow":1,"reasoning":false,"thinkingLevels":[]}]"""
+                """[{"provider":"google","id":"g1","name":"G","contextWindow":1,"reasoning":false,"thinkingLevels":[],"images":false}]"""
             } else {
                 "[]"
             }
@@ -323,14 +308,18 @@ class BotParityTests {
         val transport = Replies { 200 to agentFixture("created") }
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = backgroundScope)
         model.createAgent()
-        model.agentDraft = model.agentDraft!!.copy(name = "New", provider = "openai", model = "gpt", webSearchProvider = "exa", desktopProvider = "openai", desktopModel = "gpt")
+        model.agentDraft = model.agentDraft!!.copy(
+            name = "New", provider = "openai", model = "gpt",
+            toolsMemory = false, toolsDelegate = false, otherTools = emptySet(),
+            webSearchProvider = "exa", desktopProvider = "openai", desktopModel = "gpt",
+        )
         model.saveAgentEditor()
         runCurrent()
 
         val body = transport.post()
         assertEquals("exa", body.getValue("webSearchProvider").jsonPrimitive.content)
         assertEquals("gpt", body.getValue("desktopModel").jsonObject.getValue("model").jsonPrimitive.content)
-        assertTrue(body.getValue("tools").toString().contains("web"))
+        assertEquals(json("[]"), body["tools"])
 
         assertFalse(CrumbleJson.encodeToJsonElement(Agent(name = "New").wire()).jsonObject.containsKey("desktopModel"))
     }
@@ -472,64 +461,45 @@ class BotParityTests {
     }
 
     @Test
-    fun groupReactionsStillUseTheRecordedTarget() {
-        val messages = listOf(Message(id = "1", entryId = "u1", role = "user"), react("A", replyTo = "other", origin = "Kev"))
-        assertEquals(mapOf("other" to listOf("Kev A")), groupReactions(messages))
-    }
-
-    // MARK: Live status
-
-    private fun chats(vararg statuses: Pair<String, String>): Replies {
-        val byBot = statuses.toMap().toMutableMap()
-        return Replies { request ->
-            val id = request.pathWithQuery.removePrefix("/v1/agents/").substringBefore('/')
-            when (val status = byBot[id]) {
-                null -> 404 to """{"error":"gone"}"""
-                else -> 200 to chatJson(status)
-            }
-        }
+    fun botRepliesWithoutPresentationBlocksStayOutOfTheTranscript() {
+        val bot = Message(id = "a1:1:0", entryId = "a1:1", role = "assistant", content = JsonPrimitive("hi"))
+        assertFalse(ChatRow.shownInChat(bot))
+        assertTrue(ChatRow.rows(listOf(bot), null, false).isEmpty())
     }
 
     private val a = Agent(id = "a", name = "A", enabled = true)
     private val b = Agent(id = "b", name = "B", enabled = true)
-    private val off = Agent(id = "off", name = "Off", enabled = false)
 
-    @Test
-    fun everyEnabledBotReportsWhetherItIsWorking() = runTest {
-        val transport = chats("a" to "idle", "b" to "running")
-        val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
-        model.agents = listOf(a, b, off, Agent(id = "pending:1", name = "New", enabled = true))
-        model.refreshBotStatuses()
-
-        assertEquals(setOf("b"), model.workingBots)
-        assertEquals(BotState.working, model.botState(b))
-        assertEquals(BotState.idle, model.botState(a))
-        assertEquals(BotState.sleeping, model.botState(off))
-        assertEquals(2, transport.requests.size)
-        assertTrue(transport.requests.all { it.pathWithQuery.endsWith("/chat?limit=1") })
+    private fun chats(vararg statuses: Pair<String, String>) = Replies { request ->
+        val id = request.pathWithQuery.removePrefix("/v1/agents/").substringBefore('/')
+        200 to snapshotFixture(ChatSnapshot(agentId = id, status = statuses.toMap()[id] ?: "idle"))
     }
 
     @Test
-    fun aFailedReadKeepsTheLastKnownStatusAndAFinishedTurnClearsIt() = runTest {
-        var status = 500
-        var body = """{"error":"down"}"""
-        val transport = Replies { status to body }
+    fun enabledBotsRefreshTheirAuthoritativeStatus() = runTest {
+        val transport = chats("a" to "idle", "b" to "working")
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
-        model.agents = listOf(a)
-        model.workingBots = setOf("a")
+        model.agents = listOf(a, b, Agent(id = "off", enabled = false), Agent(id = "pending:1", enabled = true))
         model.refreshBotStatuses()
-        assertEquals(setOf("a"), model.workingBots)
+        assertFalse(model.isWorking("a"))
+        assertTrue(model.isWorking("b"))
+        assertEquals("working", model.agents.single { it.id == "b" }.status)
+        assertEquals(setOf("/v1/agents/a/chat?limit=1", "/v1/agents/b/chat?limit=1"), transport.requests.map { it.pathWithQuery }.toSet())
+    }
 
-        status = 200
-        body = chatJson("idle")
+    @Test
+    fun aFailedStatusReadKeepsTheLastKnownStatus() = runTest {
+        val transport = Replies { 500 to """{"error":"down"}""" }
+        val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
+        model.agents = listOf(a.copy(status = "working"))
         model.refreshBotStatuses()
-        assertTrue(model.workingBots.isEmpty())
+        assertTrue(model.isWorking("a"))
+        assertEquals("working", model.agents.single().status)
     }
 
     @Test
     fun aDeletedBotLeavesTheWorkingSet() = runTest {
-        val transport = chats("a" to "idle")
-        val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
+        val model = AppModel(client = APIClient(SERVER, "session", chats("a" to "idle")), scope = this)
         model.agents = listOf(a)
         model.workingBots = setOf("gone")
         model.refreshBotStatuses()
@@ -537,40 +507,8 @@ class BotParityTests {
     }
 
     @Test
-    fun theOpenChatsStreamBeatsTheLastStatusCheck() = runTest {
-        val model = AppModel(client = APIClient(SERVER, "session", chats("a" to "idle", "b" to "idle")), scope = backgroundScope)
-        model.agents = listOf(a, b)
-        model.selectAgent("a")
-        model.workingBots = setOf("a")
-        model.snapshot = ChatSnapshot(status = "idle")
-        assertFalse(model.isWorking("a"))
-        model.snapshot = ChatSnapshot(status = "running", working = "thinking")
-        model.workingBots = emptySet()
-        assertTrue(model.isWorking("a"))
-    }
-
-    @Test
-    fun leavingARunningBotKeepsItWorkingInTheList() = runTest {
-        val transport = chats("a" to "running", "b" to "idle")
-        val model = AppModel(client = APIClient(SERVER, "session", transport), scope = backgroundScope)
-        model.agents = listOf(a, b)
-        model.selectAgent("a")
-        model.snapshot = ChatSnapshot(status = "running", working = "thinking")
-        model.selectAgent("b")
-        runCurrent()
-
-        assertTrue(model.isWorking("a"))
-
-        model.selectAgent("a")
-        model.snapshot = ChatSnapshot(status = "idle")
-        model.selectAgent("b")
-        runCurrent()
-        assertFalse(model.isWorking("a"))
-    }
-
-    @Test
     fun aLateStatusFromAnOldSessionIsDropped() = runTest {
-        val transport = chats("a" to "running")
+        val transport = chats("a" to "working")
         val gate = CompletableDeferred<Unit>()
         transport.held["/v1/agents/a/chat"] = gate
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this, transport = transport)
@@ -581,12 +519,12 @@ class BotParityTests {
         runCurrent()
         gate.complete(Unit)
         read.join()
-
         assertTrue(model.workingBots.isEmpty())
+        assertTrue(model.agents.isEmpty())
     }
 
     @Test
-    fun followingPollsUntilTheListCloses() = runTest {
+    fun statusPollingPausesWhileTheAppIsInactive() = runTest {
         val transport = chats("a" to "idle")
         val model = AppModel(client = APIClient(SERVER, "session", transport), scope = this)
         model.agents = listOf(a)
@@ -595,11 +533,9 @@ class BotParityTests {
         assertEquals(1, transport.requests.size)
         advanceTimeBy(5_001)
         assertEquals(2, transport.requests.size)
-
         model.appActive = false
         advanceTimeBy(5_001)
         assertEquals(2, transport.requests.size)
-
         follow.cancel()
     }
 

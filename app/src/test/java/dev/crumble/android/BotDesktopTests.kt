@@ -1,7 +1,9 @@
 package dev.crumble.android
 
+import dev.crumble.android.generated.Capabilities
 import dev.crumble.android.generated.DesktopControl
 import dev.crumble.android.generated.DesktopViewer
+import dev.crumble.android.model.Agent
 import dev.crumble.android.model.AppModel
 import dev.crumble.android.model.DESKTOP_BOT
 import dev.crumble.android.model.DESKTOP_HAND_BACK_FAILED
@@ -10,6 +12,8 @@ import dev.crumble.android.model.DESKTOP_UNAVAILABLE
 import dev.crumble.android.model.DesktopKey
 import dev.crumble.android.model.DesktopLink
 import dev.crumble.android.model.DesktopPress
+import dev.crumble.android.model.JobKind
+import dev.crumble.android.model.JobSummary
 import dev.crumble.android.model.desktopKeyScript
 import dev.crumble.android.model.desktopPresses
 import dev.crumble.android.model.newerControl
@@ -103,6 +107,47 @@ class BotDesktopTests {
             testScheduler.runCurrent()
             Thread.sleep(2)
         }
+    }
+
+    @Test
+    fun desktopAvailabilityDoesNotDependOnLegacyToolsOrMachineState() = runTest {
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val transport = DesktopTransport()
+        val model = modelWith(transport, scope)
+        model.agents = listOf(Agent(id = "a1", tools = emptyList()))
+        model.selectAgent("a1")
+        assertFalse(model.desktopAvailable)
+
+        model.capabilities = Capabilities(coding = false, desktop = true, jobKinds = emptyList())
+        assertTrue(model.desktopAvailable)
+        model.watchDesktopPreview("a1")
+        testScheduler.runCurrent()
+        assertEquals(false, model.desktopPreview!!.running)
+        assertTrue(model.desktopAvailable)
+        transport.running = true
+        testScheduler.advanceTimeBy(10_001)
+        assertEquals(true, model.desktopPreview!!.running)
+        assertTrue(model.desktopAvailable)
+        model.stopDesktopPreview()
+
+        model.agents = listOf(Agent(id = "a1", tools = listOf("desktop")))
+        model.capabilities = model.capabilities!!.copy(desktop = false)
+        assertFalse(model.desktopAvailable)
+    }
+
+    @Test
+    fun jobsRemainReachableFromServerSupportOrExistingHistory() = runTest {
+        val model = AppModel(scope = backgroundScope)
+        model.agents = listOf(Agent(id = "a1", tools = emptyList()))
+        model.selectAgent("a1")
+        assertFalse(model.jobsAvailable)
+        model.capabilities = Capabilities(coding = true, desktop = false, jobKinds = emptyList())
+        assertTrue(model.jobsAvailable)
+        model.capabilities = model.capabilities!!.copy(coding = false, desktop = true)
+        assertTrue(model.jobsAvailable)
+        model.capabilities = null
+        model.jobs = listOf(JobSummary(name = "fix", kind = JobKind.coding, status = "idle"))
+        assertTrue(model.jobsAvailable)
     }
 
     @Test

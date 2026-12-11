@@ -61,8 +61,8 @@ private const val PLACEHOLDER = "Search chats, pages, and settings"
 @Composable
 fun CommandPaletteDialog(model: AppModel) {
     var query by rememberSaveable { mutableStateOf("") }
-    val sections = remember(query, model.agents, model.groupChats, model.theme) {
-        val all = paletteSections(model.agents, model.groupChats, model.theme)
+    val sections = remember(query, model.agents, model.theme) {
+        val all = paletteSections(model.agents, model.theme)
         searchPalette(all, query)
     }
     val focus = remember { FocusRequester() }
@@ -151,8 +151,8 @@ private fun PaletteRow(model: AppModel, item: PaletteItem, shape: Shape, tone: T
 }
 
 private fun paletteIcon(action: PaletteAction): ImageVector = when (action) {
-    is PaletteAction.OpenBot, is PaletteAction.OpenGroup -> Icons.Default.Group
-    PaletteAction.NewBot, PaletteAction.NewGroup -> Icons.Default.Add
+    is PaletteAction.OpenBot -> Icons.Default.Group
+    PaletteAction.NewBot -> Icons.Default.Add
     is PaletteAction.OpenPage -> routeIcon(action.route)
     is PaletteAction.SetTheme -> when (action.theme) {
         ThemeChoice.System -> Icons.Default.PhoneAndroid

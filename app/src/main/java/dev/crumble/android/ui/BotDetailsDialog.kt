@@ -70,7 +70,7 @@ fun BotDetailsDialog(model: AppModel, bot: Agent) {
                     textAlign = TextAlign.Center,
                 )
             }
-            if ("desktop" in bot.tools.orEmpty()) DesktopPreviewSection(model, bot.id)
+            if (model.desktopAvailable) DesktopPreviewSection(model, bot.id)
             AutomationsSection(model, bot)
         }
     }

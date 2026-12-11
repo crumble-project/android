@@ -61,7 +61,7 @@ fun automationsOf(agentID: String, schedules: List<Schedule>): List<Schedule> =
     schedules.filter { it.agentId == agentID && !it.finished }
 
 fun canRunScripts(capabilities: Capabilities?, agent: Agent?): Boolean =
-    capabilities?.coding == true && agent?.tools?.contains("coding") == true
+    capabilities?.coding == true && agent != null
 
 /** One row of the Runs tab: a prompt run opens the bot's chat, a script run its output. */
 data class TaskRun(

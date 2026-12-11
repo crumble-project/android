@@ -71,6 +71,23 @@ class PushDeliveryTests {
     }
 
     @Test
+    fun lookingAtAnotherBotDoesNotSuppressAReply() {
+        val (store, _) = registeredStore(remote = false)
+        val delivery = PushDelivery(store)
+        val visible = context(route = Route.AgentChat("another-bot"), active = true)
+        assertNotNull(delivery.local(event(), visible, allowed = true))
+    }
+
+    @Test
+    fun retiredGroupRepliesAreNotDeliveredAsBotReplies() {
+        val (store, _) = registeredStore(remote = false)
+        val delivery = PushDelivery(store)
+        val retired = event().copy(type = "group-reply")
+        assertNull(delivery.local(retired, context(), allowed = true))
+        assertNull(delivery.remote(retired, context(), allowed = true))
+    }
+
+    @Test
     fun delegatedBotRepliesStayQuiet() {
         val (store, _) = registeredStore(remote = false)
         val delivery = PushDelivery(store)

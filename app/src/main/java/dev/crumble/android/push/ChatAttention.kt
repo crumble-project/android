@@ -12,8 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class ChatAttentionChat(val kind: String, val id: String)
-
 class ChatAttention(private val scope: CoroutineScope) {
     var viewId: String = UUID.randomUUID().toString()
         private set
@@ -21,13 +19,13 @@ class ChatAttention(private val scope: CoroutineScope) {
     private var disconnectedAPI: WeakReference<APIClient>? = null
     private var view: View? = null
     private var active = false
-    private var route: ChatAttentionChat? = null
-    private var mounted: ChatAttentionChat? = null
+    private var route: String? = null
+    private var mounted: String? = null
 
-    private val effective: ChatAttentionChat?
+    private val effective: String?
         get() = route?.takeIf { active && it == mounted }
 
-    fun update(api: APIClient?, active: Boolean, chat: ChatAttentionChat?) {
+    fun update(api: APIClient?, active: Boolean, chat: String?) {
         val signedIn = api?.takeIf { it.token.isNotBlank() && it !== disconnectedAPI?.get() }
         if (connection?.api !== signedIn) {
             retire()
@@ -43,7 +41,7 @@ class ChatAttention(private val scope: CoroutineScope) {
         refresh()
     }
 
-    fun setDisplayedChat(chat: ChatAttentionChat?) {
+    fun setDisplayedChat(chat: String?) {
         mounted = chat
         refresh()
     }
@@ -56,7 +54,7 @@ class ChatAttention(private val scope: CoroutineScope) {
         refresh()
     }
 
-    fun displayed(api: APIClient, viewId: String, chat: ChatAttentionChat, eventIDs: List<String>) {
+    fun displayed(api: APIClient, viewId: String, chat: String, eventIDs: List<String>) {
         val current = connection ?: return
         if (current.api !== api || this.viewId != viewId || effective != chat || current.unauthorized) return
         val known = current.known.getOrPut(chat) { mutableSetOf() }
@@ -105,7 +103,7 @@ class ChatAttention(private val scope: CoroutineScope) {
         val api = owner.api
         var retirement: Job? = null
         val wake = Channel<Unit>(Channel.CONFLATED)
-        var desired: ChatAttentionChat? = null
+        var desired: String? = null
         var revision = 0L
         var retired = false
         val job = scope.launch {
@@ -151,7 +149,7 @@ class ChatAttention(private val scope: CoroutineScope) {
             }
         }
 
-        fun set(chat: ChatAttentionChat?, force: Boolean = false) {
+        fun set(chat: String?, force: Boolean = false) {
             if (!force && desired == chat) return
             desired = chat
             revision++
@@ -161,8 +159,8 @@ class ChatAttention(private val scope: CoroutineScope) {
 
     private inner class Connection(val api: APIClient) {
         val views = mutableSetOf<View>()
-        val known = mutableMapOf<ChatAttentionChat, MutableSet<String>>()
-        val pending = linkedMapOf<ChatAttentionChat, LinkedHashSet<String>>()
+        val known = mutableMapOf<String, MutableSet<String>>()
+        val pending = linkedMapOf<String, LinkedHashSet<String>>()
         val wake = Channel<Unit>(Channel.CONFLATED)
         var unauthorized = false
         val job: Job = scope.launch {
@@ -178,7 +176,7 @@ class ChatAttention(private val scope: CoroutineScope) {
             }
         }
 
-        suspend fun submit(chat: ChatAttentionChat, ids: List<String>) {
+        suspend fun submit(chat: String, ids: List<String>) {
             var backoff = 1_000L
             while (!unauthorized) {
                 try {
