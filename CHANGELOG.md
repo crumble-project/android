@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0
+
 - Breaking: sign in with Authentik. **Settings** > **General** has **Sign in with Authentik**, which opens the browser and returns to the app; email and password sign-in is gone. The app needs a server on 0.8.0 or later.
 - Breaking: the app targets the bot-only chat API. Group chats, call requests, and creating automations from the app are no longer available.
 
