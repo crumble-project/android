@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Breaking: sign in with Authentik. **Settings** > **General** has **Sign in with Authentik**, which opens the browser and returns to the app; email and password sign-in is gone. The app needs a server on 0.8.0 or later.
+- Breaking: the app targets the bot-only chat API. Group chats, call requests, and creating automations from the app are no longer available.
+
 - Align bot and group chat attachments with the server's file API: upload raw bytes, send file IDs, retain successful uploads for retry, and fetch transcript images by file ID. Deleted files display a placeholder and hide cached images.
 - Update the contract generator to 1.3.0 with upload headers, binary request bodies, binary downloads, and the group snapshot event schema.
 - Replace installation-linked notification presence with independent foreground chat views for bot and group chats. Acknowledge exact visible reply text and loaded request cards, retain per-chat acknowledgement retries, and clear old views before ending sessions. Presence works without notification permission or FCM registration.
